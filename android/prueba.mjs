@@ -56,8 +56,11 @@ async function page() {
   return { run, close: () => ws.close() };
 }
 
+// Dos partes independientes, para repartirlas en dos móviles: "apagada" y "fuentes".
+const PART = process.argv[2] ?? 'apagada';
+
 // ---------- 1. La APK que se publica se abre ----------
-if (process.argv.includes('--final')) {
+if (PART === 'fuentes') {
   adb('install', '-r', 'onda.apk');
   launch();
   await wait(15);
@@ -75,6 +78,7 @@ let web = await page();
 check('la web y la app están conectadas', !!(await until(() => web.run("return document.documentElement.classList.contains('native')"), 30)));
 console.log('Navegador:', await web.run('return navigator.userAgent'));
 console.log('Márgenes:', await web.run('return document.documentElement.style.cssText'));
+if (PART === 'apagada') {
 await until(() => web.run("return document.querySelectorAll('.shelf .card[data-tid]').length > 5"), 40);
 await wait(4);
 shot('2-inicio');
@@ -148,9 +152,8 @@ sh('input keyevent 3');
 await wait(8);
 check('sigue sonando al salir a la pantalla de inicio', sounding());
 
+} else {
 // ---------- 7. Radio e Internet Archive con la pantalla apagada ----------
-launch();
-await wait(2);
 for (const [name, code] of [
   ['radio', "const { radio } = await import('/onda/js/sources/radio.js'); const r = await radio.top('ES'); player.playFrom([r[0]]); return r.slice(0, 5).map((x) => x.title)"],
   ['concierto', "const { archive } = await import('/onda/js/sources/archive.js'); const d = await archive.item((await archive.concerts(3))[0].ref); player.playFrom(d.tracks); return d.title"],
@@ -163,6 +166,7 @@ for (const [name, code] of [
   if (name === 'radio') { sh('input keyevent 224'); await wait(3); shot('8-bloqueo-radio'); }
   sh('input keyevent 224; wm dismiss-keyguard');
   await wait(2);
+}
 }
 
 // ---------- 8. Al quitarla de recientes no queda nada ----------

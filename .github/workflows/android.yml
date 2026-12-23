@@ -40,6 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [34, 35]
+        parte: [apagada, fuentes]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,11 +52,11 @@ jobs:
       - name: Arrancar el móvil virtual
         run: bash android/emulador.sh ${{ matrix.api }}
       - name: Probar con la pantalla apagada
-        run: node android/prueba.mjs --final
+        run: node android/prueba.mjs ${{ matrix.parte }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: capturas-${{ matrix.api }}
+          name: capturas-${{ matrix.api }}-${{ matrix.parte }}
           path: |
             capturas/
             emulador.log
