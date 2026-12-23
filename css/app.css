@@ -3,7 +3,7 @@
   --bg: #121212; --card: #1e1e1e; --card2: #2a2a2a; --line: rgb(255 255 255 / .09);
   --ink: #fff; --ink2: #b3b3b3; --accent: #2bdc68; --on-accent: #00170a; --tint: #2a2a2a;
   --font: Figtree, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --pad: 16px; --tabs: 62px; --mini: 58px;
+  --pad: 16px; --tabs: 62px; --mini: 58px; --vid-w: min(100vw, 528px); --vid-h: max(200px, var(--vid-w) * .5625);
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
 }
@@ -234,6 +234,17 @@ h3 { font-size: 15px; font-weight: 700; }
 .mini-main .t2 { font-size: 13px; color: rgb(255 255 255 / .8); }
 .mini-bar { position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 2px; background: rgb(255 255 255 / .28); overflow: hidden; }
 .mini-bar::after { content: ""; position: absolute; inset: 0; background: #fff; transform: scaleX(var(--p, 0)); transform-origin: 0 0; }
+.dock-only { display: none; }
+.yt-dock #mini { display: grid; grid-template: 40px 1fr 48px / var(--dock-w) repeat(3, 1fr); padding: 4px 4px 6px; }
+.yt-dock #mini .dock-only { display: grid; }
+.yt-dock #mini .ico { justify-self: center; }
+.yt-dock #mini .shut { grid-area: 1 / 4; justify-self: end; height: 40px; }
+.yt-dock .mini-main { grid-area: 2 / 2 / 3 / 5; padding: 0 6px 0 12px; }
+.yt-dock .mini-main .art { display: none; }
+.yt-dock .mini-main .t1 { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.yt-dock #mini .save { grid-area: 3 / 2; }
+.yt-dock #mini .toggle { grid-area: 3 / 3; }
+.yt-dock #mini .skip { grid-area: 3 / 4; }
 #tabs { display: flex; height: var(--tabs); }
 #tabs > * { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--ink2); font-size: 11.5px; font-weight: 500; white-space: nowrap; transition: transform .12s; }
 #tabs > *:active { transform: scale(.92); }
@@ -253,9 +264,13 @@ h3 { font-size: 15px; font-weight: 700; }
 .cover { width: min(100cqw, 100cqh - 16px); }
 .cover .art { width: 100%; border-radius: 10px; box-shadow: 0 18px 56px rgb(0 0 0 / .5); transition: transform .35s cubic-bezier(.2, .8, .2, 1); }
 [data-status="paused"] .cover .art { transform: scale(.94); }
-.yt-on .stage { flex: 0 0 auto !important; container-type: normal; }
+.yt-on .stage { flex: 0 0 auto !important; min-height: 0; height: var(--vid-h); container-type: normal; }
 .yt-on .np-info { margin-top: auto; }
-.video { width: calc(100% + 48px); margin-inline: -24px; aspect-ratio: 16 / 9; min-height: 200px; background: #000; }
+/* El vídeo de YouTube va suelto: en grande ocupa el hueco del reproductor; en pequeño, el de la barra. */
+.video { position: fixed; z-index: 11; background: #000; transform-origin: 0 0; }
+.yt-full .video { top: calc(var(--safe-t) + 60px); left: calc(50vw - var(--vid-w) / 2); width: var(--vid-w); height: var(--vid-h); }
+.yt-dock { --mini: 210px; --dock-w: 200px; }
+.yt-dock .video { left: calc(max(8px, 50vw - 352px) + 4px); bottom: calc(var(--tabs) + var(--safe-b) + 6px); width: var(--dock-w); height: 200px; }
 .video iframe { width: 100%; height: 100%; border: 0; display: block; }
 .np-info { display: flex; align-items: center; gap: 4px; padding-top: 20px; }
 .np-title { font-size: 23px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
@@ -292,8 +307,12 @@ h3 { font-size: 15px; font-weight: 700; }
 .sheet { width: 100%; max-width: 560px; max-height: 84dvh; margin: auto auto 0; border: 0; padding: 0 0 calc(var(--safe-b) + 12px); color: var(--ink); background: #232323; border-radius: 16px 16px 0 0; flex-direction: column; }
 .sheet[open] { display: flex; animation: rise .26s cubic-bezier(.2, .8, .2, 1); }
 .sheet::backdrop { background: rgb(0 0 0 / .62); }
-.yt-on .sheet { max-height: calc(100dvh - var(--safe-t) - 60px - max(56.25vw, 200px) - 4px); }
-.yt-on:has(#player.on) .sheet::backdrop { background: transparent; }
+/* Con un vídeo a la vista, los paneles le dejan su sitio: no pueden taparlo. */
+.yt-full .sheet { max-height: calc(100dvh - var(--safe-t) - 60px - var(--vid-h) - 4px); }
+.yt-full .sheet::backdrop { background: transparent; }
+.yt-dock { --below: calc(var(--tabs) + var(--mini) + var(--safe-b)); }
+.yt-dock .sheet { margin-bottom: calc(var(--below) + 6px); max-height: calc(100dvh - var(--safe-t) - var(--below) - 14px); padding-bottom: 12px; border-radius: 16px; }
+.yt-dock .sheet::backdrop { background: linear-gradient(to top, transparent var(--below), rgb(0 0 0 / .62) var(--below)); }
 @keyframes rise { from { transform: translateY(60px); opacity: 0; } }
 .sheet::before { content: ""; flex: none; width: 36px; height: 4px; border-radius: 4px; background: rgb(255 255 255 / .3); margin: 10px auto 2px; }
 .sheet > header { display: flex; align-items: center; gap: 12px; padding: 8px 8px 10px var(--pad); border-bottom: 1px solid var(--line); }
@@ -422,3 +441,15 @@ button.get-app { width: 100%; text-align: left; }
 .edit-links .note:empty { display: none; }
 .topres .btn { flex: none; }
 .topres.wide { flex-direction: column; align-items: stretch; }
+
+/* ---- Vídeo pequeño en pantallas anchas o bajas ---- */
+@media (min-width: 620px) { .yt-dock { --dock-w: 356px; } }
+/* Con el teclado abierto o el móvil tumbado, el sitio de las pestañas hace falta para lo demás. */
+@media (max-height: 560px) { .yt-dock { --tabs: 0px; } .yt-dock #tabs { display: none; } }
+@media (max-height: 560px) and (min-width: 620px) {
+  .yt-dock #dock { display: flex; align-items: flex-end; gap: 8px; }
+  .yt-dock #dock > * { margin-inline: 0; }
+  .yt-dock #mini { flex: 1; }
+  .yt-dock #tabs { display: flex; flex: 0 0 270px; height: 62px; }
+  .yt-dock .video { left: 12px; }
+}

@@ -53,8 +53,9 @@ function paintTime() {
 
 // ---------- Pantalla completa ----------
 const cover = h('div', { class: 'cover' });
+const stage = h('div', { class: 'stage' }, cover);
+// Va suelto, encima de todo: si se moviera en el documento, YouTube empezaría de cero.
 const video = h('div', { class: 'video', hidden: true }, h('div', { id: 'yt-host' }));
-const stage = h('div', { class: 'stage' }, cover, video);
 const from = h('div', { class: 'from grow' });
 const title = h('h2', { class: 'np-title' });
 const artist = h('p', { class: 'np-artist' });
@@ -72,6 +73,8 @@ root.append(head, stage,
   h('div', { class: 'deck' }, shuffleBtn, iconButton('prev', 'Anterior', () => player.prev(), { class: 'skip' }), playBtn, iconButton('next', 'Siguiente', () => player.next(), { class: 'skip' }), repeatBtn),
   h('div', { class: 'foot' }, source, h('span', { class: 'grow' }), shareBtn, iconButton('queue', 'Cola', openQueue)));
 
+root.after(video);
+
 const down = () => history.back();
 swipe(stage, { left: () => player.next(), right: () => player.prev(), down }, { follow: cover });
 swipe(head, { down });
@@ -84,6 +87,7 @@ export function openPlayer(e, fromHistory = false) {
   document.body.classList.add('locked');
   if (!fromHistory) history.pushState({ player: true }, '');
   root.querySelector('button').focus({ preventScroll: true, focusVisible: false });
+  placeVideo();
   paintTime();
 }
 
@@ -94,10 +98,36 @@ function closePlayer() {
   root.inert = true;
   document.body.classList.remove('locked');
   mini.querySelector('button')?.focus({ preventScroll: true, focusVisible: false });
-  if (s.track?.src === 'youtube' && s.status !== 'paused') {
-    player.pause();
-    toast('En pausa: YouTube solo puede sonar con el vídeo a la vista');
-  }
+  folded = !busy();
+  placeVideo();
+}
+
+// ---------- Dónde se ve el vídeo ----------
+// YouTube solo puede sonar con su vídeo a la vista, de 200 × 200 como poco y sin nada encima:
+// o en el reproductor grande, o en pequeño sobre la barra de abajo. Plegado, siempre en pausa.
+let folded = true;
+const busy = () => s.status === 'playing' || s.status === 'loading';
+
+function placeVideo() {
+  const isYt = s.track?.src === 'youtube';
+  if (!isYt) folded = true;
+  else if (busy()) folded = false;
+  const was = video.getBoundingClientRect();
+  const { classList } = document.body;
+  classList.toggle('yt-on', isYt);
+  classList.toggle('yt-full', isYt && open);
+  classList.toggle('yt-dock', isYt && !open && !folded);
+  video.hidden = !isYt || (!open && folded);
+  const now = video.getBoundingClientRect();
+  if (!was.width || !now.width || (was.top === now.top && was.width === now.width) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const moved = `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${was.width / now.width}, ${was.height / now.height})`;
+  video.animate([{ transform: moved }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+}
+
+function fold() {
+  player.pause();
+  folded = true;
+  placeVideo();
 }
 addEventListener('popstate', () => {
   if (open && !history.state?.player) closePlayer();
@@ -111,8 +141,11 @@ const miniT1 = h('span', { class: 't1' });
 const miniT2 = h('span', { class: 't2' });
 const miniMain = h('button', { type: 'button', class: 'mini-main', 'aria-label': 'Abrir el reproductor', onclick: openPlayer }, miniArt, h('span', { class: 'track-txt' }, miniT1, miniT2));
 const miniFav = iconButton('addlist', 'Guardar', () => s.track && saveTrack(s.track), { class: 'save' });
-const miniPlay = h('button', { type: 'button', class: 'ico', onclick: () => { if (s.track?.src === 'youtube') openPlayer(); player.toggle(); } });
-mini.append(miniMain, miniFav, miniPlay, h('i', { class: 'mini-bar' }));
+const miniPlay = h('button', { type: 'button', class: 'ico toggle', onclick: () => player.toggle() });
+mini.append(miniMain, miniFav, miniPlay,
+  iconButton('next', 'Siguiente', () => player.next(), { class: 'dock-only skip' }),
+  iconButton('close', 'Parar y cerrar el vídeo', fold, { class: 'dock-only shut' }),
+  h('i', { class: 'mini-bar' }));
 swipe(miniMain, { left: () => player.next(), right: () => player.prev() });
 
 // ---------- Cola ----------
@@ -146,11 +179,10 @@ function paintTrack() {
   const t = s.track;
   mini.hidden = !t;
   document.body.classList.toggle('has-mini', !!t);
+  placeVideo();
   if (!t) return;
   const isYt = t.src === 'youtube';
   cover.hidden = isYt;
-  video.hidden = !isYt;
-  document.body.classList.toggle('yt-on', isYt);
   if (!isYt) cover.replaceChildren(art(t, '', { large: true }));
   title.textContent = t.title;
   artist.replaceChildren(...[t.src === 'audius' && t.artistRef ? h('a', { href: link('artista', t.artistRef), onclick: leaveTo }, t.artist)
@@ -166,7 +198,6 @@ function paintTrack() {
   color(ownTint(t));
   tintOf(t).then(color);
 
-  if (isYt && s.status === 'loading') openPlayer();
   paintFav();
   paintTime();
 }
@@ -180,10 +211,10 @@ function leaveTo(e) {
 }
 
 function paintStatus() {
-  const busy = s.status === 'playing' || s.status === 'loading';
+  placeVideo();
   for (const b of [playBtn, miniPlay]) {
-    b.replaceChildren(icon(busy ? 'pause' : 'play'));
-    b.setAttribute('aria-label', busy ? 'Pausa' : 'Reproducir');
+    b.replaceChildren(icon(busy() ? 'pause' : 'play'));
+    b.setAttribute('aria-label', busy() ? 'Pausa' : 'Reproducir');
   }
   playBtn.classList.toggle('loading', s.status === 'loading');
   document.body.dataset.status = s.status;
@@ -213,6 +244,7 @@ export function startPlayerUi() {
     mini.style.setProperty('--p', s.dur && !s.track?.live ? Math.min(s.time / s.dur, 1) : 0);
     if (open && scrubbing == null) paintTime();
   });
+  player.on('reveal', () => { folded = false; placeVideo(); });
   player.on('queue', paintQueueState);
   player.on('error', (e) => toast(e.detail));
   player.on('locked', (e) => lockedSheet(e.detail));

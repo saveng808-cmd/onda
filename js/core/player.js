@@ -279,7 +279,7 @@ export const player = {
     tapped = true;
     // Una emisora en pausa se vuelve a conectar para seguir en directo.
     if (!loaded || state.status === 'error' || state.track.live) return void load(state.track, { at: state.track.live ? 0 : state.time });
-    if (isYt()) yt.play();
+    if (isYt()) { emit('reveal'); yt.play(); } // primero a la vista, luego suena
     else audio.play().catch(() => {});
   },
   pause() {
