@@ -5,7 +5,7 @@ import { cleanTrack, cleanPlace, cleanProfile } from '../js/core/store.js';
 import { fromSpotifyJson, fromCsv, fromText, readLists, sameSong } from '../js/core/lists.js';
 import { toFind } from '../js/sources/finder.js';
 import { httpsOnly } from '../js/core/net.js';
-import { readLink, isArtist, idOf, PROFILE } from '../js/core/links.js';
+import { readLink, isArtist, idOf, PROFILE, FINDERS } from '../js/core/links.js';
 import { profileTracks } from '../js/sources/profiles.js';
 import { linksOf, linksOfClaims, cleanCatalog, songKey, videoKeys } from '../js/sources/artists.js';
 import { toTrack as fromAudius } from '../js/sources/audius.js';
@@ -246,6 +246,12 @@ await test('un artista enseña lo de su canal y lo que falta de su catálogo', (
   const { videos, rest } = profileTracks(p, [{ title: 'Cuatro' }]);
   same([videos.map((t) => t.id), rest.map((t) => [t.id, t.title])], [['youtube:M7lc1UVf-VE'], [['youtube:GX8Hg6kWQYI', 'Tres'], ['find:x, y|dos', 'Dos']]]);
   same(cleanTrack(rest[1]).id, 'find:x, y|dos');
+});
+
+await test('en Spotify se busca el nombre, en el móvil y en el ordenador', () => {
+  const { url } = FINDERS.spotify;
+  same([url('Rosalía', 'Linux; Android 15 Mobile Safari'), url('Rosalía', 'Windows NT 10.0')], ['https://open.spotify.com/search/artists/Rosal%C3%ADa', 'https://open.spotify.com/search/Rosal%C3%ADa/artists']);
+  same(new RegExp(PROFILE.spotify).test(url('x', 'Android')), false);
 });
 
 const bad = results.filter((r) => r.error);
