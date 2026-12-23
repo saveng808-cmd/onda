@@ -11,7 +11,7 @@ const WHY = {
   unregistered: 'Google todavía no conoce esta app. Falta registrarla una vez.',
   login: 'Vuelve a entrar con tu cuenta de Google.',
 };
-const explain = (e) => Object.assign(new Error(WHY[e.message] ?? 'Google no ha dejado entrar. Prueba otra vez.'), { cancelled: e.message === 'cancel' });
+const explain = (e) => Object.assign(new Error(WHY[e.message] ?? 'Google no ha dejado entrar. Prueba otra vez.'), { cancelled: e.message === 'cancel', unregistered: e.message === 'unregistered' });
 
 async function get(opts) {
   try { token = await native.auth(opts); at = Date.now(); return token; } catch (e) {

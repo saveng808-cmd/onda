@@ -13,13 +13,20 @@ function gLogo() {
 
 /** Botón "Continuar con Google" con sus condiciones. `done` se llama al entrar. */
 export function googleSignIn(done) {
+  const why = h('p', { class: 'note bad', role: 'status', hidden: true });
   const button = h('button', { type: 'button', class: 'btn google', onclick: async () => {
     button.disabled = true;
-    try { await account.signIn(); toast('Cuenta conectada'); done?.(); } catch (e) { if (!e.cancelled) toast(e.message); }
+    why.hidden = true;
+    try { await account.signIn(); toast('Cuenta conectada'); done?.(); } catch (e) {
+      if (!e.cancelled) {
+        why.replaceChildren(e.message, ...(e.unregistered ? [' No es cosa de tu cuenta. Mientras tanto, puedes ', h('a', { href: '#/importar' }, 'traer una lista con su enlace'), '.'] : []));
+        why.hidden = false;
+      }
+    }
     button.disabled = false;
   } }, gLogo(), 'Continuar con Google');
   const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
-  return h('div', { class: 'sign-in' }, button, h('p', { class: 'note small' }, 'Onda solo puede leer. Al continuar aceptas su ', ext(new URL('privacidad.html', document.baseURI).href, 'privacidad'), ' y las ', ext('https://www.youtube.com/t/terms', 'condiciones de YouTube'), '.'));
+  return h('div', { class: 'sign-in' }, button, why, h('p', { class: 'note small' }, 'Onda solo puede leer. Al continuar aceptas su ', ext(new URL('privacidad.html', document.baseURI).href, 'privacidad'), ' y las ', ext('https://www.youtube.com/t/terms', 'condiciones de YouTube'), '.'));
 }
 
 // ---------- Traer un vídeo compartiéndolo ----------
