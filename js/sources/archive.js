@@ -18,7 +18,7 @@ export function toItem(d) {
   // "Grupo Live at Sala on 1977-05-08" se lee mejor como sala, grupo y fecha.
   const show = live && one(d.title).match(/^.+? Live at (.+?) on (\d{4})-(\d\d)-(\d\d)$/);
   return {
-    kind: 'archive', ref: d.identifier, title: show?.[1] || one(d.title) || d.identifier, artist: one(d.creator),
+    kind: 'archive', concert: live, ref: d.identifier, title: show?.[1] || one(d.title) || d.identifier, artist: one(d.creator),
     note: live ? 'Concierto' : 'Disco', year: show ? `${+show[4]}/${+show[3]}/${show[2]}` : String(d.year ?? one(d.date).slice(0, 4) ?? ''),
     art: `https://archive.org/services/img/${encodeURIComponent(d.identifier)}`,
   };
@@ -53,11 +53,12 @@ export function pickFiles(files) {
 }
 
 export function toTracks(id, meta, files) {
-  const album = one(meta.title) || id;
+  const item = toItem({ ...meta, identifier: id });
+  const album = [item.title, item.concert && item.year].filter(Boolean).join(', ');
   return pickFiles(files).map((f) => ({
     id: `archive:${id}/${f.name}`, src: 'archive', ref: `${id}/${f.name}`,
     title: one(f.title) || f.name.replace(/\.mp3$/i, '').replace(/_/g, ' '),
-    artist: one(f.artist) || one(f.creator) || one(meta.creator), album, albumRef: id, dur: seconds(f.length),
+    artist: one(f.artist) || one(f.creator) || one(meta.creator), album, albumRef: id, dur: seconds(f.length), concert: item.concert,
     url: `https://archive.org/download/${encodeURIComponent(id)}/${f.name.split('/').map(encodeURIComponent).join('/')}`,
     art: `https://archive.org/services/img/${encodeURIComponent(id)}`,
     link: `https://archive.org/details/${encodeURIComponent(id)}`,
@@ -75,7 +76,12 @@ export const archive = {
     const q = luceneQuery(text);
     return q ? query(q, { rows }) : [];
   },
-  concerts: (rows = 14) => query('collection:etree AND format:MP3', { rows, sort: 'week desc' }),
+  /** Los conciertos más escuchados de la semana, uno por grupo. */
+  async concerts(rows = 14) {
+    const seen = new Set();
+    const all = await query('collection:etree AND format:MP3', { rows: rows * 8, sort: 'week desc' });
+    return all.filter((d) => !seen.has(d.artist) && seen.add(d.artist)).slice(0, rows);
+  },
   labels: (rows = 14) => query('collection:netlabels AND format:MP3 AND mediatype:audio', { rows, sort: 'week desc' }),
   async item(id) {
     const d = await getJson(`https://archive.org/metadata/${encodeURIComponent(id)}`, { timeout: 20000 });

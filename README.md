@@ -1,6 +1,9 @@
 # Onda
 
-Reproductor de música para el móvil. Junta en un solo buscador música libre, radios, tus MP3 y YouTube. Es una web app: se instala en Android y iPhone sin pasar por ninguna tienda.
+Reproductor de música para el móvil. Junta en un solo buscador música libre, radios, tus MP3 y YouTube.
+
+- **Android:** [descargar la app (APK)](https://github.com/saveng808-cmd/onda/releases/latest/download/onda.apk). Sigue sonando con la pantalla apagada y se maneja desde la pantalla de bloqueo.
+- **iPhone y PC:** https://saveng808-cmd.github.io/onda/
 
 ## Abrirla en el PC
 
@@ -8,10 +11,10 @@ Doble clic en `abrir-onda.cmd`. No hay que instalar nada. Se abre en http://loca
 
 ## Ponerla en el móvil
 
-Para instalarla hace falta que esté publicada en una dirección **https** (GitHub Pages, por ejemplo). Es una carpeta de archivos estáticos, no necesita servidor propio. Después:
+- **Android:** descarga la APK, ábrela y acepta instalar aplicaciones de origen desconocido. Si el móvil corta la música al rato, quita la restricción de batería de Onda (Ajustes → Aplicaciones → Onda → Batería → Sin restricciones).
+- **iPhone (Safari):** abre la web, Compartir → Añadir a pantalla de inicio.
 
-- **Android (Chrome):** menú ⋮ → Añadir a pantalla de inicio → Instalar.
-- **iPhone (Safari):** Compartir → Añadir a pantalla de inicio.
+La APK carga la web publicada, así que los cambios de la web llegan solos. Solo hay que instalar otra APK si cambia la parte de Android.
 
 ## De dónde sale la música
 
@@ -37,7 +40,9 @@ JavaScript sin dependencias ni compilación.
 
 - `js/core/`: cola, reproductor, biblioteca, etiquetas MP3 y envoltorio de YouTube.
 - `js/sources/`: una fuente por archivo. Todas devuelven canciones con la misma forma (`cleanTrack` en `store.js`).
-- `js/ui/`: pantallas y reproductor.
+- `js/ui/`: pantallas y reproductor. El color de cada pantalla sale de la carátula (`color.js`).
+- `js/core/native.js`: puente con la app Android.
+- `android/`: la app Android, sin Gradle ni librerías. La compila, la prueba y la publica `.github/workflows/android.yml` cada vez que cambia esa carpeta.
 - `sw.js`: guarda la app para abrirla sin conexión. **Si añades un archivo a `js/`, ponlo en su lista.**
 - `icons/dibujar.ps1`: vuelve a dibujar los iconos.
 

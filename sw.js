@@ -1,10 +1,11 @@
 // Guarda la app para que abra sin conexión. La música de internet no se toca.
-const CACHE = 'onda-1';
+const CACHE = 'onda-2';
+const FONTS = 'onda-letra';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/theme.js', 'js/main.js',
-  'js/core/net.js', 'js/core/queue.js', 'js/core/store.js', 'js/core/id3.js', 'js/core/yt.js', 'js/core/player.js',
+  'js/core/net.js', 'js/core/queue.js', 'js/core/store.js', 'js/core/id3.js', 'js/core/yt.js', 'js/core/player.js', 'js/core/native.js',
   'js/sources/audius.js', 'js/sources/archive.js', 'js/sources/radio.js', 'js/sources/local.js', 'js/sources/youtube.js',
-  'js/ui/dom.js', 'js/ui/rows.js', 'js/ui/nowplaying.js', 'js/ui/views.js',
+  'js/ui/dom.js', 'js/ui/color.js', 'js/ui/genres.js', 'js/ui/rows.js', 'js/ui/nowplaying.js', 'js/ui/views.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
@@ -13,12 +14,17 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('onda-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('onda-') && k !== CACHE && k !== FONTS).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // Primero la red, para tener siempre la última versión; si no hay, lo guardado.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
+  // La tipografía no cambia: se descarga una vez.
+  if (/^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
+    e.respondWith(caches.open(FONTS).then(async (c) => (await c.match(e.request)) ?? fetch(e.request).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; })));
+    return;
+  }
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

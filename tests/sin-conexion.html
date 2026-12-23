@@ -7,7 +7,7 @@ const out = document.getElementById('out');
 try {
   const reg = await navigator.serviceWorker.register('../sw.js', { scope: '../' });
   await new Promise((ok, no) => { const w = reg.active ? null : reg.installing || reg.waiting; if (!w) return ok(); w.onstatechange = () => { if (w.state === 'activated') ok(); if (w.state === 'redundant') no(new Error('la instalación ha fallado')); }; setTimeout(() => no(new Error('tarda demasiado')), 8000); });
-  const name = (await caches.keys()).find((k) => k.startsWith('onda-'));
+  const name = (await caches.keys()).filter((k) => /^onda-\d/.test(k)).pop();
   const have = new Set((await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname));
   const base = new URL('../', location.href).pathname;
   const missing = [];
@@ -16,7 +16,7 @@ try {
     if (seen.has(url)) return; seen.add(url);
     if (!have.has(new URL(url).pathname)) missing.push(new URL(url).pathname.replace(base, ''));
     const code = await (await fetch(url)).text();
-    for (const m of code.matchAll(/from '(\.[^']+)'/g)) await walk(new URL(m[1], url).href);
+    for (const m of code.matchAll(/(?:from|import) '(\.[^']+)'/g)) await walk(new URL(m[1], url).href);
   };
   await walk(new URL('../js/main.js', location.href).href);
   out.textContent = missing.length ? `FALTAN en sw.js: ${missing.join(', ')}` : `BIEN: ${have.size} archivos guardados, ${seen.size} módulos`;

@@ -7,6 +7,7 @@ import { toTrack as fromAudius } from '../js/sources/audius.js';
 import { luceneQuery, seconds, pickFiles, toTracks, canStream, toItem } from '../js/sources/archive.js';
 import { toStation } from '../js/sources/radio.js';
 import { videoId } from '../js/sources/youtube.js';
+import { tone } from '../js/ui/color.js';
 
 const results = [];
 const same = (a, b, what = '') => { const x = JSON.stringify(a); const y = JSON.stringify(b); if (x !== y) throw new Error(`${what} esperaba ${y}, salió ${x}`); };
@@ -106,6 +107,21 @@ await test('reconoce enlaces de YouTube y rechaza los demás', () => {
   const id = 'M7lc1UVf-VE';
   for (const u of [`https://youtu.be/${id}?si=x`, `https://www.youtube.com/watch?v=${id}&t=3`, `https://music.youtube.com/watch?v=${id}`, `https://m.youtube.com/shorts/${id}`]) same(videoId(u), id, u);
   same(videoId(`https://youtube.com.malo.com/watch?v=${id}`), null); same(videoId('techno'), null);
+});
+await test('la cola recuerda de qué lista sale', () => {
+  const q = new Queue(); q.set(T('a', 'b'), 0, { key: 'lista/1', name: 'Coche' });
+  same(new Queue(JSON.parse(JSON.stringify(q))).context, { key: 'lista/1', name: 'Coche' });
+  q.set(T('c'), 0); same(q.context, null); same(new Queue({ context: 'x' }).context, null);
+});
+await test('el texto blanco se lee sobre cualquier color de carátula', () => {
+  const probe = document.createElement('i'); document.body.append(probe);
+  for (let h = 0; h < 360; h += 10) {
+    probe.style.color = tone(h, 0.68);
+    const [r, g, b] = getComputedStyle(probe).color.match(/[\d.]+/g).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    const contrast = 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+    if (contrast < 4.5) throw new Error(`tono ${h}: ${contrast.toFixed(1)}`);
+  }
+  probe.remove();
 });
 
 const bad = results.filter((r) => r.error);

@@ -8,6 +8,7 @@ export class Queue {
     this.items = Array.isArray(saved.items) ? saved.items.filter((e) => e && e.track) : [];
     this.index = this.items.length ? Math.min(Math.max(saved.index ?? 0, 0), this.items.length - 1) : -1;
     this.shuffle = !!saved.shuffle;
+    this.context = saved.context?.key ? saved.context : null; // { key, name }: la lista o disco de origen
     this.repeat = ['off', 'all', 'one'].includes(saved.repeat) ? saved.repeat : 'off';
   }
 
@@ -15,7 +16,8 @@ export class Queue {
   get upcoming() { return this.items.slice(this.index + 1); }
 
   /** Sustituye la cola y empieza por la posición `start`. */
-  set(tracks, start = 0) {
+  set(tracks, start = 0, context = null) {
+    this.context = context;
     this.items = tracks.map((track, pos) => ({ qid: newId(), pos, track }));
     this.index = this.items.length ? Math.min(Math.max(start, 0), this.items.length - 1) : -1;
     if (this.shuffle) this.#mixRest();
@@ -118,6 +120,6 @@ export class Queue {
   #renumber() { this.items.forEach((e, i) => { e.pos = i; }); }
 
   toJSON() {
-    return { items: this.items, index: this.index, shuffle: this.shuffle, repeat: this.repeat };
+    return { items: this.items, index: this.index, shuffle: this.shuffle, repeat: this.repeat, context: this.context };
   }
 }

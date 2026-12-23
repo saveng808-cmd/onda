@@ -15,7 +15,7 @@ function images(set) {
   try {
     if (main && set.mirrors?.[0]) spare = httpsOnly(set.mirrors[0].replace(/\/$/, '') + new URL(main).pathname);
   } catch { /* sin espejo */ }
-  return { art: main, art2: spare };
+  return { art: main, art2: spare, artBig: httpsOnly(set?.['1000x1000']) };
 }
 
 export function toTrack(t) {
@@ -24,7 +24,7 @@ export function toTrack(t) {
   return {
     id: `audius:${t.id}`, src: 'audius', ref: t.id,
     title: t.title, artist: t.user?.name ?? '', artistRef: t.user?.id,
-    dur: t.duration || 0, link: link(t.permalink), ...images(t.artwork),
+    dur: t.duration || 0, link: link(t.permalink), ...images(t.artwork), artistArt: httpsOnly(t.user?.profile_picture?.['480x480']),
   };
 }
 
@@ -41,6 +41,12 @@ export const audius = {
   searchArtists: async (query, limit = 8) => (await call('/users/search', { query, limit })).filter((u) => u.track_count > 0 && !u.is_deactivated).map(toArtist),
   searchAlbums: async (query, limit = 10) => (await call('/playlists/search', { query, limit })).filter((p) => p.track_count > 0).map(toAlbum),
   trending: async (genre, limit = 30) => (await call('/tracks/trending', { limit, time: 'week', ...(genre && { genre }) })).map(toTrack).filter(Boolean),
+  /** Los artistas de una lista de canciones, sin repetir. */
+  artistsOf(tracks) {
+    const seen = new Map();
+    for (const t of tracks) if (t.artistRef && t.artistArt && !seen.has(t.artistRef)) seen.set(t.artistRef, { kind: 'artist', ref: t.artistRef, name: t.artist, art: t.artistArt });
+    return [...seen.values()];
+  },
   async artist(ref) {
     const id = encodeURIComponent(ref);
     const [user, tracks] = await Promise.all([call(`/users/${id}`), call(`/users/${id}/tracks`, { limit: 50, sort: 'plays' })]);

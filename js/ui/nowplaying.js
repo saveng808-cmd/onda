@@ -1,6 +1,7 @@
 // Mini reproductor, reproductor a pantalla completa y cola.
-import { h, icon, iconButton, art, clock, toast, sheet, sortable, ytLogo, SOURCE_NAME } from './dom.js';
-import { toggleFav, pickList, trackMenu, trackRow, markPlaying } from './rows.js';
+import { h, icon, iconButton, art, clock, toast, sheet, sortable, swipe, ytLogo, SOURCE_NAME } from './dom.js';
+import { toggleFav, pickList, trackMenu, trackRow, markPlaying, link } from './rows.js';
+import { tintOf, ownTint } from './color.js';
 import { player } from '../core/player.js';
 import { store } from '../core/store.js';
 
@@ -11,80 +12,68 @@ let open = false;
 let scrubbing = null;
 let queueSheet = null;
 
-// ---------- Dial: la barra de tiempo ----------
-const STEPS = [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+// ---------- Barra de tiempo ----------
+const hit = h('div', { class: 'seek-hit', role: 'slider', tabindex: '0', 'aria-label': 'Posición', 'aria-valuemin': '0' }, h('i'));
+const left = h('span');
+const right = h('span');
+const seek = h('div', { class: 'seek' }, hit, h('div', { class: 'times' }, left, right));
+const at = (e) => { const b = hit.getBoundingClientRect(); return Math.min(Math.max((e.clientX - b.left) / b.width, 0), 1) * s.dur; };
+hit.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (s.track?.live || !s.dur) return;
+  hit.setPointerCapture(e.pointerId);
+  scrubbing = at(e);
+  seek.classList.add('drag');
+  paintTime();
+});
+hit.addEventListener('pointermove', (e) => { if (scrubbing != null) { scrubbing = at(e); paintTime(); } });
+hit.addEventListener('pointerup', () => { if (scrubbing != null) { const to = scrubbing; endScrub(); player.seek(to); } });
+hit.addEventListener('pointercancel', endScrub);
+hit.addEventListener('keydown', (e) => {
+  const jump = { ArrowLeft: -5, ArrowRight: 5, PageDown: -30, PageUp: 30 }[e.key];
+  if (!jump) return;
+  e.preventDefault();
+  player.seek(s.time + jump);
+});
+function endScrub() { scrubbing = null; seek.classList.remove('drag'); paintTime(); }
 
-function dial() {
-  const scale = h('div', { class: 'scale' });
-  const needle = h('i', { class: 'needle' });
-  const track = h('div', { class: 'dial-track', role: 'slider', tabindex: '0', 'aria-label': 'Posición', 'aria-valuemin': '0' }, scale, needle);
-  const left = h('span', null, '0:00');
-  const right = h('span', null, '');
-  const box = h('div', { class: 'dial glass' }, track, h('div', { class: 'dial-foot' }, left, right));
-  let drawn = -1;
-
-  const at = (e) => { const b = track.getBoundingClientRect(); return Math.min(Math.max((e.clientX - b.left) / b.width, 0), 1) * s.dur; };
-  track.addEventListener('pointerdown', (e) => {
-    if (s.track?.live || !s.dur) return;
-    track.setPointerCapture(e.pointerId);
-    scrubbing = at(e);
-    paint();
-  });
-  track.addEventListener('pointermove', (e) => { if (scrubbing != null) { scrubbing = at(e); paint(); } });
-  track.addEventListener('pointerup', () => { if (scrubbing != null) { const to = scrubbing; scrubbing = null; player.seek(to); } });
-  track.addEventListener('pointercancel', () => { scrubbing = null; paint(); });
-  track.addEventListener('keydown', (e) => {
-    const jump = { ArrowLeft: -5, ArrowRight: 5, PageDown: -30, PageUp: 30 }[e.key];
-    if (!jump) return;
-    e.preventDefault();
-    player.seek(s.time + jump);
-  });
-
-  function drawScale(dur) {
-    drawn = dur;
-    scale.replaceChildren();
-    if (!dur) { scale.style.setProperty('--minor', '4%'); return; }
-    const step = STEPS.find((x) => dur / x <= 6) ?? Math.ceil(dur / 6 / 3600) * 3600;
-    scale.style.setProperty('--minor', `${(step / 5 / dur) * 100}%`);
-    for (let t = step; t < dur * 0.96; t += step) scale.append(h('span', { vars: { '--at': `${(t / dur) * 100}%` } }, clock(t)));
-  }
-
-  function paint() {
-    const live = !!s.track?.live;
-    const dur = live ? 0 : Math.round(s.dur);
-    if (dur !== drawn) drawScale(dur);
-    const now = scrubbing ?? s.time;
-    box.classList.toggle('live', live);
-    needle.style.left = dur ? `${Math.min(now / dur, 1) * 100}%` : live ? '50%' : '0%';
-    left.textContent = live ? 'En directo' : clock(now);
-    right.textContent = live ? clock(now) : dur ? `−${clock(dur - now)}` : '';
-    track.setAttribute('aria-valuemax', dur);
-    track.setAttribute('aria-valuenow', Math.round(now));
-    track.setAttribute('aria-valuetext', live ? 'En directo' : `${clock(now)} de ${clock(dur)}`);
-  }
-  return { box, paint };
+function paintTime() {
+  const live = !!s.track?.live;
+  const dur = live ? 0 : Math.round(s.dur);
+  const now = scrubbing ?? s.time;
+  seek.classList.toggle('live', live);
+  hit.style.setProperty('--p', dur ? Math.min(now / dur, 1) : 0);
+  left.textContent = live ? 'En directo' : clock(now);
+  right.textContent = live ? '' : clock(dur);
+  hit.setAttribute('aria-valuemax', dur);
+  hit.setAttribute('aria-valuenow', Math.round(now));
+  hit.setAttribute('aria-valuetext', live ? 'En directo' : `${clock(now)} de ${clock(dur)}`);
 }
 
 // ---------- Pantalla completa ----------
-const seek = dial();
 const cover = h('div', { class: 'cover' });
 const video = h('div', { class: 'video', hidden: true }, h('div', { id: 'yt-host' }));
+const stage = h('div', { class: 'stage' }, cover, video);
+const from = h('div', { class: 'from grow' });
 const title = h('h2', { class: 'np-title' });
 const artist = h('p', { class: 'np-artist' });
-const source = h('span', { class: 'np-source' });
-const favBtn = iconButton('heart', 'Favorita', () => s.track && toggleFav(s.track));
-const playBtn = h('button', { type: 'button', class: 'deck-play', onclick: () => player.toggle() });
+const source = h('span');
+const favBtn = iconButton('heart', 'Favorita', () => s.track && toggleFav(s.track), { class: 'heart' });
+const playBtn = h('button', { type: 'button', class: 'play', onclick: () => player.toggle() });
 const shuffleBtn = iconButton('shuffle', 'Aleatorio', () => { toast(player.toggleShuffle() ? 'Orden aleatorio' : 'En orden'); });
-const repeatBtn = iconButton('repeat', 'Repetir', () => { toast({ off: 'Sin repetir', all: 'Repite la cola', one: 'Repite esta canción' }[player.cycleRepeat()]); });
-const upNext = h('button', { type: 'button', class: 'up-next', onclick: openQueue });
+const repeatBtn = iconButton('repeat', 'Repetir', () => { toast({ off: 'Sin repetir', all: 'Se repite la cola', one: 'Se repite esta canción' }[player.cycleRepeat()]); });
+const addBtn = iconButton('addlist', 'Añadir a una lista', () => s.track && pickList(s.track));
+const head = h('header', null, iconButton('down', 'Cerrar el reproductor', () => history.back()), from, iconButton('more', 'Más opciones', () => s.track && trackMenu(s.track)));
 
-root.append(
-  h('header', null, iconButton('down', 'Cerrar el reproductor', () => history.back()), source, iconButton('more', 'Más opciones', () => s.track && trackMenu(s.track))),
-  h('div', { class: 'stage' }, cover, video),
-  h('div', { class: 'np-info' }, h('div', { class: 'np-text' }, title, artist), iconButton('addlist', 'Añadir a una lista', () => s.track && pickList(s.track)), favBtn),
-  seek.box,
-  h('div', { class: 'deck' }, shuffleBtn, iconButton('prev', 'Anterior', () => player.prev()), playBtn, iconButton('next', 'Siguiente', () => player.next()), repeatBtn),
-  upNext);
+root.append(head, stage,
+  h('div', { class: 'np-info' }, h('div', { class: 'grow' }, title, artist), favBtn),
+  seek,
+  h('div', { class: 'deck' }, shuffleBtn, iconButton('prev', 'Anterior', () => player.prev(), { class: 'skip' }), playBtn, iconButton('next', 'Siguiente', () => player.next(), { class: 'skip' }), repeatBtn),
+  h('div', { class: 'foot' }, source, h('span', { class: 'grow' }), addBtn, iconButton('queue', 'Cola', openQueue)));
+
+const down = () => history.back();
+swipe(stage, { left: () => player.next(), right: () => player.prev(), down }, { follow: cover });
+swipe(head, { down });
 
 export function openPlayer(e, fromHistory = false) {
   if (open || !s.track) return;
@@ -93,7 +82,8 @@ export function openPlayer(e, fromHistory = false) {
   root.classList.add('on');
   document.body.classList.add('locked');
   if (!fromHistory) history.pushState({ player: true }, '');
-  root.querySelector('button').focus({ preventScroll: true });
+  root.querySelector('button').focus({ preventScroll: true, focusVisible: false });
+  paintTime();
 }
 
 function closePlayer() {
@@ -102,7 +92,7 @@ function closePlayer() {
   root.classList.remove('on');
   root.inert = true;
   document.body.classList.remove('locked');
-  mini.querySelector('button')?.focus({ preventScroll: true });
+  mini.querySelector('button')?.focus({ preventScroll: true, focusVisible: false });
   if (s.track?.src === 'youtube' && s.status !== 'paused') {
     player.pause();
     toast('En pausa: YouTube solo puede sonar con el vídeo a la vista');
@@ -115,13 +105,14 @@ addEventListener('popstate', () => {
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('dialog[open]')) history.back(); });
 
 // ---------- Mini reproductor ----------
-const miniArt = h('span', { class: 'mini-art' });
+const miniArt = h('span');
 const miniT1 = h('span', { class: 't1' });
 const miniT2 = h('span', { class: 't2' });
+const miniMain = h('button', { type: 'button', class: 'mini-main', 'aria-label': 'Abrir el reproductor', onclick: openPlayer }, miniArt, h('span', { class: 'track-txt' }, miniT1, miniT2));
+const miniFav = iconButton('heart', 'Favorita', () => s.track && toggleFav(s.track), { class: 'heart' });
 const miniPlay = h('button', { type: 'button', class: 'ico', onclick: () => { if (s.track?.src === 'youtube') openPlayer(); player.toggle(); } });
-mini.append(
-  h('button', { type: 'button', class: 'mini-main', 'aria-label': 'Abrir el reproductor', onclick: openPlayer }, miniArt, h('span', { class: 'track-txt' }, miniT1, miniT2)),
-  miniPlay, iconButton('next', 'Siguiente', () => player.next()), h('i', { class: 'mini-bar' }));
+mini.append(miniMain, miniFav, miniPlay, h('i', { class: 'mini-bar' }));
+swipe(miniMain, { left: () => player.next(), right: () => player.prev() });
 
 // ---------- Cola ----------
 function openQueue() {
@@ -140,15 +131,16 @@ function paintQueue() {
     main.replaceWith(h('button', { type: 'button', class: 'track-main', onclick: () => player.jump(e.qid) }, ...main.childNodes));
     return li;
   }));
-  sortable(list, (from, to) => player.moveUpcoming(from, to));
+  sortable(list, (a, b) => player.moveUpcoming(a, b));
   queueSheet.querySelector('.queue').replaceChildren(
     h('h3', null, 'Suena ahora'), current ? h('ul', { class: 'tracks' }, trackRow(current.track)) : h('p', { class: 'note' }, 'Nada todavía.'),
-    h('div', { class: 'row-head' }, h('h3', null, 'Después'), upcoming.length ? h('button', { type: 'button', class: 'link', onclick: () => player.clearUpcoming() }, 'Vaciar') : ''),
+    h('div', { class: 'row-head' }, h('h3', null, 'A continuación'), upcoming.length ? h('button', { type: 'button', class: 'link', onclick: () => player.clearUpcoming() }, 'Vaciar') : ''),
     upcoming.length ? list : h('p', { class: 'note' }, 'No hay nada más en la cola.'));
   markPlaying(queueSheet);
 }
 
 // ---------- Pintado ----------
+let painted = null;
 function paintTrack() {
   const t = s.track;
   mini.hidden = !t;
@@ -158,18 +150,24 @@ function paintTrack() {
   cover.hidden = isYt;
   video.hidden = !isYt;
   document.body.classList.toggle('yt-on', isYt);
-  if (!isYt) cover.replaceChildren(art(t, 'big'));
+  if (!isYt) cover.replaceChildren(art(t, '', { large: true }));
   title.textContent = t.title;
-  artist.replaceChildren(t.src === 'audius' && t.artistRef
-    ? h('a', { href: `#/artista/${encodeURIComponent(t.artistRef)}`, onclick: leaveTo }, t.artist)
-    : [t.artist, t.album && t.album !== t.title ? t.album : ''].filter(Boolean).join(' · '));
-  source.replaceChildren(isYt ? ytLogo() : '', SOURCE_NAME[t.src]);
+  artist.replaceChildren(...[t.src === 'audius' && t.artistRef ? h('a', { href: link('artista', t.artistRef), onclick: leaveTo }, t.artist)
+    : t.src === 'archive' && t.albumRef ? h('a', { href: link('disco', t.albumRef), onclick: leaveTo }, t.artist || t.album) : t.artist]);
+  source.replaceChildren(t.link ? h('a', { class: 'src', href: t.link, target: '_blank', rel: 'noopener' }, isYt ? ytLogo() : '', SOURCE_NAME[t.src]) : h('span', { class: 'src' }, SOURCE_NAME[t.src]));
+  addBtn.hidden = !!t.live;
   miniArt.replaceChildren(art(t));
   miniT1.textContent = t.title;
   miniT2.textContent = t.artist || SOURCE_NAME[t.src];
+
+  painted = t.id;
+  const color = (c) => { if (painted === t.id) for (const el of [root, mini]) el.style.setProperty('--tint', c); };
+  color(ownTint(t));
+  tintOf(t).then(color);
+
   if (isYt && s.status === 'loading') openPlayer();
   paintFav();
-  seek.paint();
+  paintTime();
 }
 
 /** Cierra el reproductor y va a otra pantalla sin dejar un paso atrás de más. */
@@ -185,26 +183,25 @@ function paintStatus() {
   for (const b of [playBtn, miniPlay]) {
     b.replaceChildren(icon(busy ? 'pause' : 'play'));
     b.setAttribute('aria-label', busy ? 'Pausa' : 'Reproducir');
-    b.classList.toggle('loading', s.status === 'loading');
   }
+  playBtn.classList.toggle('loading', s.status === 'loading');
   document.body.dataset.status = s.status;
   markPlaying();
 }
 
 function paintFav() {
   const on = !!s.track && store.isFav(s.track.id);
-  favBtn.classList.toggle('on', on);
-  favBtn.setAttribute('aria-pressed', on);
+  for (const b of [favBtn, miniFav]) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
 }
 
 function paintQueueState() {
-  const { shuffle, repeat, upcoming } = player.queue;
+  const { shuffle, repeat, context } = player.queue;
   shuffleBtn.classList.toggle('on', shuffle);
   shuffleBtn.setAttribute('aria-pressed', shuffle);
   repeatBtn.classList.toggle('on', repeat !== 'off');
   repeatBtn.classList.toggle('one', repeat === 'one');
   repeatBtn.setAttribute('aria-label', { off: 'Repetir: no', all: 'Repetir: la cola', one: 'Repetir: esta canción' }[repeat]);
-  upNext.replaceChildren(icon('queue'), h('span', { class: 'grow' }, upcoming.length ? h('span', { class: 't1' }, upcoming[0].track.title) : 'Cola vacía', upcoming.length ? h('span', { class: 't2' }, upcoming[0].track.artist) : ''), upcoming.length ? h('span', { class: 'dim' }, upcoming.length) : '');
+  from.replaceChildren(...(context ? ['Suena desde', h('b', null, context.name)] : [h('b', null, 'Onda')]));
   paintQueue();
 }
 
@@ -213,7 +210,7 @@ export function startPlayerUi() {
   player.on('status', paintStatus);
   player.on('time', () => {
     mini.style.setProperty('--p', s.dur && !s.track?.live ? Math.min(s.time / s.dur, 1) : 0);
-    if (open && scrubbing == null) seek.paint();
+    if (open && scrubbing == null) paintTime();
   });
   player.on('queue', paintQueueState);
   player.on('error', (e) => toast(e.detail));

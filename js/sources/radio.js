@@ -39,6 +39,7 @@ function clean(rows, limit) {
 export const radio = {
   // Se piden de más porque luego se descartan las que no son https.
   top: async (country, limit = 16) => clean(await call('stations/search', { countrycode: country, limit: limit * 5 }), limit),
+  byTag: async (tag, country, limit = 14) => clean(await call('stations/search', { tag, countrycode: country, limit: limit * 4 }), limit),
   async search(text, limit = 20) {
     const byName = await call('stations/search', { name: text, limit: limit * 3 });
     const byTag = byName.length < 6 ? await call('stations/search', { tag: text.toLowerCase(), limit: limit * 2 }).catch(() => []) : [];

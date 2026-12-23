@@ -1,8 +1,9 @@
 import { h, icon, toast } from './ui/dom.js';
-import { home, search, disc, album, artist, library, list, settings } from './ui/views.js';
+import { home, search, disc, album, artist, genre, library, favorites, stations, recent, mp3, list, settings } from './ui/views.js';
 import { startPlayerUi } from './ui/nowplaying.js';
 import { markPlaying } from './ui/rows.js';
 import { store } from './core/store.js';
+import './core/native.js';
 import { local } from './sources/local.js';
 import { youtube } from './sources/youtube.js';
 
@@ -16,7 +17,12 @@ const ROUTES = {
   disco: { make: disc, keep: true },
   album: { make: album, keep: true },
   artista: { make: artist, keep: true },
-  biblioteca: { tab: 'biblioteca', title: 'Biblioteca · Onda', make: library },
+  genero: { make: genre, keep: true },
+  biblioteca: { tab: 'biblioteca', title: 'Tu biblioteca · Onda', make: library },
+  favoritas: { tab: 'biblioteca', make: favorites },
+  emisoras: { tab: 'biblioteca', make: stations },
+  historial: { tab: 'biblioteca', make: recent },
+  mp3: { tab: 'biblioteca', make: mp3 },
   lista: { tab: 'biblioteca', make: list },
   ajustes: { title: 'Ajustes · Onda', make: settings },
 };

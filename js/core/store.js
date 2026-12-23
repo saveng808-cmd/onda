@@ -26,7 +26,7 @@ function write(key, value) {
 }
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
-const DEFAULTS = { theme: 'auto', country: guessCountry(), ytKey: '' };
+const DEFAULTS = { accent: 'coral', country: guessCountry(), ytKey: '' };
 
 const db = {
   favs: asArray(read('favs', [])),
@@ -62,12 +62,13 @@ export function cleanTrack(t) {
     artist: text(t.artist),
     dur: Number.isFinite(t.dur) && t.dur > 0 ? Math.round(t.dur) : 0,
   };
-  for (const key of ['url', 'art', 'art2', 'link']) {
+  for (const key of ['url', 'art', 'art2', 'artBig', 'link']) {
     const u = httpsOnly(t[key]);
     if (u) out[key] = u;
   }
   for (const key of ['album', 'artistRef', 'albumRef']) if (text(t[key])) out[key] = text(t[key]);
   if (t.live === true) out.live = true;
+  if (t.concert === true) out.concert = true;
   if (Number.isFinite(t.ytAt)) out.ytAt = t.ytAt;
   // Estas dos fuentes suenan desde su propia dirección: sin ella no sirven.
   if ((t.src === 'archive' || t.src === 'radio') && !out.url) return null;

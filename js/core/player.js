@@ -175,7 +175,7 @@ yt.hooks.error = (code) => fail(explainYt(code));
 function setMediaInfo(track) {
   if (!('mediaSession' in navigator) || track.src === 'youtube') return;
   const cover = track.src === 'local' ? local.coverUrl(track.ref) : track.art;
-  navigator.mediaSession.metadata = new MediaMetadata({
+  navigator.mediaSession.metadata = new MediaMetadata({ // en la app Android esto lo hace core/native.js
     title: track.title, artist: track.artist || 'Onda', album: track.album || '',
     artwork: cover ? [{ src: cover, sizes: '480x480' }] : [{ src: new URL('icons/icon-512.png', document.baseURI).href, sizes: '512x512', type: 'image/png' }],
   });
@@ -218,16 +218,16 @@ export const player = {
   on(type, fn) { bus.addEventListener(type, fn); return () => bus.removeEventListener(type, fn); },
 
   /** Reproduce una lista a partir de una posición. */
-  playFrom(tracks, start = 0) {
+  playFrom(tracks, start = 0, context = null) {
     fails = 0;
-    const entry = q.set(tracks, start);
+    const entry = q.set(tracks, start, context);
     saveQueue();
     if (entry) load(entry.track);
   },
-  playShuffled(tracks) {
+  playShuffled(tracks, context) {
     if (!tracks.length) return;
     q.setShuffle(true);
-    this.playFrom(tracks, Math.floor(Math.random() * tracks.length));
+    this.playFrom(tracks, Math.floor(Math.random() * tracks.length), context);
   },
 
   play() {
@@ -266,6 +266,7 @@ export const player = {
     state.time = to;
     if (loaded) { if (isYt()) yt.seek(to); else if (audio.readyState > 0) audio.currentTime = to; else seekOnLoad = to; }
     emit('time');
+    emit('seeked');
   },
 
   addNext(...tracks) { enqueue('addNext', tracks); },
