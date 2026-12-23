@@ -64,7 +64,9 @@ export function cleanPlace(p) {
 
 /**
  * Un artista con sus plataformas. `videos` son los de YouTube, en corto para que quepan muchos:
- * [identificador, título, canal]. `readAt` dice cuándo se leyeron.
+ * [identificador, título, canal]. `readAt` dice cuándo se leyeron. `songs` es su catálogo según
+ * MusicBrainz (`mbid`): [título, artistas, segundos, vídeo que se eligió]. `songsNext` es por dónde
+ * se quedó si no dio tiempo a traerlo entero.
  */
 export function cleanProfile(p) {
   if (!p || typeof p.id !== 'string' || !/^\w{6,40}$/.test(p.id) || typeof p.name !== 'string' || !p.name.trim()) return null;
@@ -74,8 +76,15 @@ export function cleanProfile(p) {
     links: asArray(p.links).map(cleanLink).filter((l) => l && !seen.has(l.url) && seen.add(l.url)).slice(0, 40),
     videos: asArray(p.videos).filter((v) => Array.isArray(v) && /^[\w-]{11}$/.test(v[0]) && typeof v[1] === 'string').slice(0, 600).map((v) => [v[0], v[1].slice(0, 200), String(v[2] ?? '').slice(0, 100)]),
     readAt: Number.isFinite(p.readAt) ? p.readAt : 0,
+    songs: asArray(p.songs).filter((s) => Array.isArray(s) && typeof s[0] === 'string' && s[0]).slice(0, 800).map((s) => [s[0].slice(0, 200), String(s[1] ?? '').slice(0, 200), Math.round(Number(s[2])) || 0, ...(/^[\w-]{11}$/.test(s[3] ?? '') ? [s[3]] : [])]),
+    songsAt: Number.isFinite(p.songsAt) ? p.songsAt : 0,
+    ...(p.songsNext > 0 ? { songsNext: Math.round(p.songsNext) } : {}),
+    ...(/^[\da-f-]{36}$/.test(p.mbid ?? '') ? { mbid: p.mbid } : {}),
   };
 }
+
+/** Cómo se llama en la cola una canción del catálogo, con vídeo elegido o sin él. */
+export const songId = ([title, artist, , video]) => (video ? `youtube:${video}` : `find:${`${artist}|${title}`.toLowerCase().slice(0, 300)}`);
 
 /** Deja una canción solo con campos conocidos y direcciones seguras. */
 export function cleanTrack(t) {
@@ -182,6 +191,13 @@ export const store = {
       else for (const l of db.lists) l.tracks = swap(l.tracks);
       commit(key);
     }
+    // El vídeo elegido para una canción del catálogo de un artista también se recuerda.
+    let known = false;
+    for (const p of db.profiles) for (const s of p.songs) {
+      const got = changes.get(songId(s));
+      if (got?.src === 'youtube') { s[3] = got.ref; known = true; }
+    }
+    if (known) commit('profiles');
   },
   removeFromList(id, trackId) {
     const list = this.list(id);

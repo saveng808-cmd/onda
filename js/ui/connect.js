@@ -5,6 +5,7 @@ import { native } from '../core/native.js';
 import { player } from '../core/player.js';
 import { finder, queryOf } from '../sources/finder.js';
 import { youtube, videoId } from '../sources/youtube.js';
+import { FINDERS, PROFILE, PLATFORMS, readLink, isArtist } from '../core/links.js';
 
 function gLogo() {
   const t = document.createElement('template');
@@ -44,28 +45,40 @@ function waiting() {
 
 /** Abre YouTube con la búsqueda hecha y recuerda para qué canción es el vídeo que se elija. */
 export function searchOutside(track) {
-  if (native.youtube) return h('button', { type: 'button', class: 'btn', onclick: () => searchInside(queryOf(track.want ?? track), track) }, ytLogo(), 'Buscarla en YouTube');
+  if (native.panel) return h('button', { type: 'button', class: 'btn', onclick: () => searchInside(queryOf(track.want ?? track), track) }, ytLogo(), 'Buscarla en YouTube');
   return h('a', { class: 'btn', href: searchUrl(track.want ?? track), target: '_blank', rel: 'noopener', onclick: () => remember(track) }, ytLogo(), 'Buscarla en YouTube');
 }
 
-/** Los resultados de YouTube dentro de la app: se toca un vídeo y suena. Con `track`, es el vídeo de esa canción. */
-export function searchInside(q, track) {
-  if (track) remember(track); else localStorage.removeItem(WAIT);
-  native.searchYoutube(q, track ? `Elige el vídeo de «${(track.want ?? track).title}»` : 'Toca un vídeo y sonará en Onda');
-  native.onVideo = async (id) => {
-    for (const d of document.querySelectorAll('dialog[open]')) d.close();
-    try {
-      const video = await youtube.fromLink(id);
-      if (track) give(waiting() ?? track, video);
-      else player.playFrom([video], 0, { key: `buscar/${q}`, name: `«${q}»` });
-    } catch (e) { toast(e.message, { label: 'Elegir otro', run: () => searchInside(q, track) }); }
-  };
+const VIDEO = '^https://(www|m|music)\\.youtube\\.com/(watch\\?([^#]*&)?v=|shorts/)[\\w-]{11}';
+
+/** Enseña los resultados de YouTube dentro de la app y devuelve el vídeo que se toque, o null. */
+export async function pickVideo(q, hint) {
+  const { url } = await native.openPanel({ url: `https://m.youtube.com/results?search_query=${encodeURIComponent(q)}`, pick: VIDEO, hosts: ['youtube.com', 'consent.google.com'], hint });
+  const id = url && videoId(url);
+  if (!id) return null;
+  try { return await youtube.fromLink(id); } catch (e) {
+    // Ese no se puede ver aquí: se ofrece volver a los resultados.
+    return new Promise((ok) => toast(e.message, { label: 'Elegir otro', run: () => ok(pickVideo(q, hint)) }));
+  }
 }
 
-/** YouTube Music dentro de la app: al abrir un artista, `done` recibe su canal. */
-export function searchChannel(name, done) {
-  native.onChannel = done;
-  native.searchYoutube(name, `Abre el perfil de ${name}`, 'channel');
+/** Se toca un vídeo y suena. Con `track`, es el vídeo de esa canción. */
+export async function searchInside(q, track) {
+  if (track) remember(track); else localStorage.removeItem(WAIT);
+  const video = await pickVideo(q, track ? `Elige el vídeo de «${(track.want ?? track).title}»` : 'Toca un vídeo y sonará en Onda');
+  if (!video) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  if (track) give(waiting() ?? track, video);
+  else player.playFrom([video], 0, { key: `buscar/${q}`, name: `«${q}»` });
+}
+
+/** Abre una plataforma con el artista ya buscado. Devuelve su perfil, 'saltar' o null si se cierra. */
+export async function pickProfile(name, p, { skip = '', keep = false } = {}) {
+  const f = FINDERS[p];
+  const got = await native.openPanel({ url: f.url(name), pick: PROFILE[p], hosts: f.hosts, hint: `${PLATFORMS[p]}: toca el perfil de ${name}`, skip, keep });
+  if (got.skip) return 'saltar';
+  const l = got.url ? readLink(got.url) : null;
+  return isArtist(l) ? l : null;
 }
 
 /** Pone el vídeo a la canción que lo esperaba. */
@@ -92,7 +105,7 @@ export async function takeShared(text) {
 
 /** Al tocar una canción que solo puede estar en YouTube y aún no hay cuenta. */
 export function lockedSheet(track) {
-  if (native.youtube) return searchInside(queryOf(track.want ?? track), track);
+  if (native.panel) return searchInside(queryOf(track.want ?? track), track);
   sheet(track.title, (close) => h('div', { class: 'locked' },
     h('p', null, 'No está en las fuentes libres, pero puedes traerla de YouTube.'),
     account.can ? googleSignIn(() => { close(); player.play(); }) : '',

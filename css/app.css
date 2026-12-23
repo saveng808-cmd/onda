@@ -414,3 +414,11 @@ button.get-app { width: 100%; text-align: left; }
 .link-list li { display: flex; align-items: center; gap: 12px; min-height: 56px; }
 .link-list .t2 { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-list .grow { min-width: 0; }
+.btn.small { flex: none; min-height: 36px; padding: 0 16px; font-size: 14px; }
+.link-list > li > .i { flex: none; width: 20px; height: 20px; color: var(--ink3, var(--ink2)); }
+.link-list > .linked > .i { color: var(--accent, #2bdc68); }
+.more-links { min-height: 48px; color: var(--ink2); font-weight: 600; }
+.edit-links .btns:empty { display: none; }
+.edit-links .note:empty { display: none; }
+.topres .btn { flex: none; }
+.topres.wide { flex-direction: column; align-items: stretch; }

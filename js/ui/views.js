@@ -9,7 +9,9 @@ import { native } from '../core/native.js';
 import { account } from '../core/account.js';
 import { googleSignIn, searchInside } from './connect.js';
 import { appCard, updateCard } from './update.js';
-import { newProfile, artistLink } from './profile.js';
+import { newProfile, artistLink, followKnown } from './profile.js';
+import { searchProfiles } from '../sources/profiles.js';
+import { artists as whoIs } from '../sources/artists.js';
 import { readLink, isArtist } from '../core/links.js';
 import { LIKED, resolve, placeArt, savePlace, faceOf } from './places.js';
 import { ad } from './ad.js';
@@ -140,7 +142,7 @@ const FILTERS = [['todo', 'Todo'], ['canciones', 'Canciones'], ['discos', 'Disco
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
 /** La app enseña los resultados de YouTube sin salir de Onda. */
-const inside = () => native.youtube && !youtube.ready;
+const inside = () => native.panel && !youtube.ready;
 const youtubeCard = (q) => h('section', { class: 'yt-card' }, h('button', { type: 'button', class: 'get-app', onclick: () => searchInside(q) },
   ytLogo(), h('span', { class: 'grow' }, h('b', null, `Buscar «${q}» en YouTube`), h('span', { class: 't2' }, 'Toca un vídeo y suena aquí')), icon('search')));
 
@@ -199,10 +201,15 @@ export function search(initial = '') {
   }
 
   /** El resultado que más se parece a lo escrito, en grande. */
-  function topResult(q, tracks, artists) {
+  function topResult(q, tracks, artists, known) {
     const own = store.profiles.find((p) => fold(p.name) === fold(q)) ?? (q.length > 3 && store.profiles.find((p) => fold(p.name).startsWith(fold(q))));
     const same = own ? { ...faceOf(own), name: own.name } : artists.find((a) => fold(a.name) === fold(q));
     const t = tracks[0];
+    if (!own && known) {
+      const bring = () => followKnown(known);
+      return h('div', { class: 'topres wide' }, h('div', { class: 'grow' }, h('button', { type: 'button', onclick: bring }, art({ name: known.name }, 'round'), h('span', { class: 'grow' }, h('span', { class: 't1' }, known.name), h('span', { class: 't2' }, `Artista · ${known.sub}`)))),
+        h('button', { type: 'button', class: 'btn solid', onclick: bring }, 'Traer su música'));
+    }
     if (same) return h('div', { class: 'topres' }, h('div', { class: 'grow' }, h('a', { href: own ? link('perfil', own.id) : link('artista', same.ref) }, art(same, 'round'), h('span', { class: 'grow' }, h('span', { class: 't1' }, same.name), h('span', { class: 't2' }, 'Artista')))));
     if (!t) return '';
     const play = () => player.playFrom(tracks, 0, { key: `buscar/${q}`, name: `«${q}»` });
@@ -235,12 +242,17 @@ export function search(initial = '') {
     if (all || filter === 'canciones') {
       const mineBox = h('div');
       counts.push(local.search(q).then((t) => { if (mine === run && t.length) { mineBox.replaceChildren(h('section', null, h('h2', null, 'Mis MP3'), trackList(t.slice(0, all ? 5 : 100), { from }))); markPlaying(mineBox); } return t.length; }).catch(() => 0));
+      const yoursBox = h('div');
+      const yourSongs = searchProfiles(q);
+      if (yourSongs.length) yoursBox.append(h('section', null, h('h2', null, 'De tus artistas'), trackList(yourSongs.slice(0, all ? 5 : 100), { from })));
+      counts.push(yourSongs.length);
       const tracks = audius.search(q, all ? 12 : 50);
       if (all) {
         const top = h('div');
         out.push(top);
         const artists = audius.searchArtists(q).catch(() => []);
-        Promise.all([tracks.catch(() => []), artists]).then(([t, a]) => { if (mine === run) { top.replaceChildren(topResult(q, t, a)); markPlaying(top); } });
+        const known = whoIs.known(q).then((k) => k[0], () => null);
+        Promise.all([tracks.catch(() => []), artists, known]).then(([t, a, k]) => { if (mine === run) { top.replaceChildren(topResult(q, t, a, k)); markPlaying(top); } });
         const people = h('div');
         artists.then((a) => {
           if (mine !== run) return;
@@ -250,9 +262,9 @@ export function search(initial = '') {
             yours.length ? '' : h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn', onclick: () => newProfile(q) }, icon('person'), `Crear el perfil de «${q}»`))));
         });
         const g = group('Canciones', () => tracks, (t) => (t.length ? h('ul', { class: 'tracks' }, t.slice(0, 5).map((x, index) => trackRow(x, { list: t, index, from }))) : none('canciones libres')));
-        out.push(mineBox, g.el, people);
+        out.push(yoursBox, mineBox, g.el, people);
         counts.push(g.done.then((t) => t?.length ?? 0));
-      } else out.push(mineBox, group('Canciones', () => tracks, (t) => (t.length ? trackList(t, { from }) : none('canciones libres'))).el);
+      } else out.push(yoursBox, mineBox, group('Canciones', () => tracks, (t) => (t.length ? trackList(t, { from }) : none('canciones libres'))).el);
     }
     if (all || filter === 'discos') {
       out.push(group('Discos y conciertos', async () => {
@@ -293,7 +305,7 @@ export function search(initial = '') {
 /**
  * `load` trae los datos y `describe` dice cómo se enseñan:
  * { title, item, tracks, lines, label, actions, links, groups, menu, photo, bare, empty, extra, grip, foot, onMove }
- * `groups` reparte `tracks` en apartados: [{ title, note, tracks }]. Suenan todos seguidos.
+ * `groups` reparte `tracks` en apartados: [{ id, title, note, tracks, alone }]. Suenan todos seguidos, menos los `alone`.
  * `menu` son las opciones de los tres puntos: [{ icon, label, run } o { icon, label, href }].
  */
 export function page(key, load, describe, { wait = 8 } = {}) {
@@ -347,15 +359,18 @@ export function page(key, load, describe, { wait = 8 } = {}) {
   return el;
 }
 
-/** Cada apartado enseña las primeras; el resto, al pedirlas. */
+/** Cada apartado enseña las primeras; el resto, al pedirlas. Los abiertos siguen así si la página se repinta. */
+const opened = new Set();
 function grouped(groups, all, from, first = 10) {
   let start = 0;
   return groups.map((g) => {
     const at = start;
-    start += g.tracks.length;
-    const rows = (n) => trackList(g.tracks.slice(0, n), { from, all, start: at });
-    const box = h('div', null, rows(first));
-    const more = g.tracks.length > first && h('button', { type: 'button', class: 'btn see-all', onclick: () => { box.replaceChildren(rows(Infinity)); markPlaying(box); more.remove(); } }, `Ver las ${g.tracks.length}`);
+    if (!g.alone) start += g.tracks.length;
+    // `alone`: van aparte. Suena la que se toca y luego siguen las demás del artista.
+    const rows = (n) => (g.alone ? h('ul', { class: 'tracks' }, g.tracks.slice(0, n).map((t) => trackRow(t, { from, list: [t, ...all], index: 0 }))) : trackList(g.tracks.slice(0, n), { from, all, start: at }));
+    const mark = `${from.key}/${g.id}`;
+    const box = h('div', null, rows(opened.has(mark) ? Infinity : first));
+    const more = g.tracks.length > first && !opened.has(mark) && h('button', { type: 'button', class: 'btn see-all', onclick: () => { opened.add(mark); box.replaceChildren(rows(Infinity)); markPlaying(box); more.remove(); } }, `Ver las ${g.tracks.length}`);
     return h('section', null, g.title, g.note ? h('p', { class: 'note' }, g.note) : '', box, more);
   });
 }

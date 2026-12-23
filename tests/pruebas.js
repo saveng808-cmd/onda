@@ -5,8 +5,9 @@ import { cleanTrack, cleanPlace, cleanProfile } from '../js/core/store.js';
 import { fromSpotifyJson, fromCsv, fromText, readLists, sameSong } from '../js/core/lists.js';
 import { toFind } from '../js/sources/finder.js';
 import { httpsOnly } from '../js/core/net.js';
-import { readLink, isArtist } from '../js/core/links.js';
-import { linksOf, linksOfClaims } from '../js/sources/artists.js';
+import { readLink, isArtist, idOf, PROFILE } from '../js/core/links.js';
+import { profileTracks } from '../js/sources/profiles.js';
+import { linksOf, linksOfClaims, cleanCatalog, songKey, videoKeys } from '../js/sources/artists.js';
 import { toTrack as fromAudius } from '../js/sources/audius.js';
 import { luceneQuery, seconds, pickFiles, toTracks, canStream, toItem } from '../js/sources/archive.js';
 import { toStation } from '../js/sources/radio.js';
@@ -199,7 +200,7 @@ await test('reconoce los enlaces de un artista en cada plataforma', () => {
   same(p('https://youtube.com/@Saven808?si=abc'), ['youtube', 'https://www.youtube.com/@Saven808', 'Saven808']);
   same(p('https://youtu.be/M7lc1UVf-VE?si=1'), ['youtube', 'https://www.youtube.com/watch?v=M7lc1UVf-VE', 'M7lc1UVf-VE']);
   same(p('https://music.youtube.com/playlist?list=OLAK5uy_abcdefg'), ['youtube', 'https://www.youtube.com/playlist?list=OLAK5uy_abcdefg', 'OLAK5uy_abcdefg']);
-  same(p('Mira https://open.spotify.com/intl-es/artist/15UsO?si=9'), ['spotify', 'https://open.spotify.com/intl-es/artist/15UsO', '']);
+  same(p('Mira https://open.spotify.com/intl-es/artist/15UsO?si=9'), ['spotify', 'https://open.spotify.com/artist/15UsO', '']);
   same(p('soundcloud.com/jahseh-onfroy'), ['soundcloud', 'https://soundcloud.com/jahseh-onfroy', '']);
   same(p('https://audius.co/xxx'), ['audius', 'https://audius.co/xxx', 'xxx']);
   same(p('https://saven.es/?a=1'), ['web', 'https://saven.es/?a=1', '']);
@@ -219,9 +220,32 @@ await test('lee los enlaces de una ficha de Wikidata', () => {
     [`https://www.youtube.com/channel/${UC}`, 'https://open.spotify.com/artist/b2', 'https://soundcloud.com/nuevo']);
 });
 await test('los perfiles se guardan solo con datos conocidos', () => {
-  const p = cleanProfile({ id: 'abc123', name: ' X ', at: 1, readAt: 2, malo: 1, links: [{ url: 'https://audius.co/x', ref: 'eP9k7', malo: 1 }, { url: 'https://audius.co/x' }, { url: 'javascript:1' }, { url: 'https://youtube.com/@xxx', channel: UC }], videos: [['M7lc1UVf-VE', 'T', 'C', 'z'], ['malo', 'T'], 3] });
-  same(p, { id: 'abc123', name: 'X', at: 1, links: [{ p: 'audius', url: 'https://audius.co/x', handle: 'x', ref: 'eP9k7' }, { p: 'youtube', url: 'https://www.youtube.com/@xxx', handle: 'xxx', channel: UC }], videos: [['M7lc1UVf-VE', 'T', 'C']], readAt: 2 });
+  const p = cleanProfile({ id: 'abc123', name: ' X ', at: 1, readAt: 2, malo: 1, links: [{ url: 'https://audius.co/x', ref: 'eP9k7', malo: 1 }, { url: 'https://audius.co/x' }, { url: 'javascript:1' }, { url: 'https://youtube.com/@xxx', channel: UC }], videos: [['M7lc1UVf-VE', 'T', 'C', 'z'], ['malo', 'T'], 3], mbid: 'malo', songs: [['S', 'A', 100.4, 'malo'], ['V', 'A', null, 'M7lc1UVf-VE'], [], 'x'] });
+  same(p, { id: 'abc123', name: 'X', at: 1, links: [{ p: 'audius', url: 'https://audius.co/x', handle: 'x', ref: 'eP9k7' }, { p: 'youtube', url: 'https://www.youtube.com/@xxx', handle: 'xxx', channel: UC }], videos: [['M7lc1UVf-VE', 'T', 'C']], readAt: 2, songs: [['S', 'A', 100], ['V', 'A', 0, 'M7lc1UVf-VE']], songsAt: 0 });
   same([cleanProfile(null), cleanProfile({ id: 'abc123', name: ' ' }), cleanProfile({ id: '../x', name: 'a' })], [null, null, null]);
+});
+await test('distingue un perfil de lo demás en cada plataforma, y saca su identificador', () => {
+  const yes = { 'https://www.instagram.com/xxxtentacion/?hl=es': 'xxxtentacion', 'https://www.tiktok.com/@rosalia?lang=es': 'rosalia', 'https://twitter.com/quevedo': 'quevedo', 'https://m.soundcloud.com/hoke-music': 'hoke-music', 'https://www.deezer.com/es/artist/6705223': '6705223', 'https://music.apple.com/es/artist/quevedo/377761784?uo=4': '377761784', 'https://open.spotify.com/intl-es/artist/15UsO?si=1': '15UsO', 'https://hoke.bandcamp.com/': 'hoke', 'https://tidal.com/browse/artist/123': '123', [`https://music.youtube.com/channel/${UC}`]: UC };
+  for (const [u, id] of Object.entries(yes)) {
+    const l = readLink(u);
+    same([l && isArtist(l), l && idOf(l), new RegExp(PROFILE[l.p]).test(u)], [true, id, true], u);
+    same(readLink(l.url).url, l.url, u);
+  }
+  for (const u of ['https://www.instagram.com/p/abc/', 'https://www.instagram.com/explore', 'https://www.tiktok.com/@a/video/1', 'https://x.com/a/status/1', 'https://x.com/search?q=a', 'https://m.soundcloud.com/search/people?q=a', 'https://m.soundcloud.com/search', 'https://open.spotify.com/search/a/artists', 'https://www.deezer.com/search/a/artist', 'https://bandcamp.com/search?q=a', 'https://daily.bandcamp.com/', 'https://music.apple.com/es/album/x/1']) {
+    const l = readLink(u);
+    same([isArtist(l), !!PROFILE[l.p] && new RegExp(PROFILE[l.p]).test(u)], [false, false], u);
+  }
+});
+await test('el catálogo no repite canciones ni cuenta lo que no lo es', () => {
+  const r = (title, length = 100000, disambiguation) => ({ title, length, disambiguation, 'artist-credit': [{ name: 'A' }, { name: 'B' }] });
+  same(cleanCatalog([r('SAD! (feat. X)'), r('SAD!'), r('SAD! (instrumental)'), r('Voz', 5000, 'interview'), r('changes'), r('')]), [['changes', 'A, B', 100], ['SAD!', 'A, B', 100]]);
+  same([songKey('Look at Me! (Audio)'), songKey('(I Can’t)'), videoKeys('XXXTENTACION - SAD! (Official Video)').includes('sad'), videoKeys('Columbia - Quevedo (Video Oficial)').includes('columbia')], ['look at me', 'i can t', true, true]);
+});
+await test('un artista enseña lo de su canal y lo que falta de su catálogo', () => {
+  const p = cleanProfile({ id: 'abc123', name: 'X', readAt: Date.now(), videos: [['M7lc1UVf-VE', 'X - Uno (Audio)', 'X']], songs: [['uno', 'X', 100], ['Dos', 'X, Y', 90], ['Tres', 'X', 80, 'GX8Hg6kWQYI'], ['Cuatro', 'X', 70]] });
+  const { videos, rest } = profileTracks(p, [{ title: 'Cuatro' }]);
+  same([videos.map((t) => t.id), rest.map((t) => [t.id, t.title])], [['youtube:M7lc1UVf-VE'], [['youtube:GX8Hg6kWQYI', 'Tres'], ['find:x, y|dos', 'Dos']]]);
+  same(cleanTrack(rest[1]).id, 'find:x, y|dos');
 });
 
 const bad = results.filter((r) => r.error);

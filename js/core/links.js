@@ -40,19 +40,67 @@ export function readLink(text) {
   if (host === 'audius.co') return /^\/[\w.-]+$/.test(path) ? { p: 'audius', url: `https://audius.co${path}`, handle: path.slice(1) } : null;
   const p = HOSTS.find(([re]) => re.test(host))?.[1] ?? 'web';
   // Lo que va detrás de «?» suele ser seguimiento, salvo en webs sueltas.
-  return { p, url: p === 'web' ? u.href : `${u.origin}${path}` };
+  if (p === 'web') return { p, url: u.href };
+  // El país y el idioma sobran: así el mismo perfil es siempre el mismo enlace.
+  const artist = path.match(/\/artist\/(?:[^/]+\/)?(\w+)$/)?.[1];
+  if (artist && BASE[p]) return { p, url: `${BASE[p]}/artist/${artist}` };
+  return { p, url: `${BASE[p] && !SHORT.test(host) ? BASE[p] : u.origin}${path}` };
 }
+const SHORT = /^(on\.soundcloud\.com|spotify\.link|link\.deezer\.com|deezer\.page\.link|v[mt]\.tiktok\.com)$/;
+const BASE = {
+  spotify: 'https://open.spotify.com', soundcloud: 'https://soundcloud.com', apple: 'https://music.apple.com', deezer: 'https://www.deezer.com', tidal: 'https://tidal.com',
+  instagram: 'https://www.instagram.com', tiktok: 'https://www.tiktok.com', x: 'https://x.com', facebook: 'https://www.facebook.com', twitch: 'https://www.twitch.tv', genius: 'https://genius.com',
+};
+
+const name = (not) => `(?!(${not})([/?#]|$))[\\w.-]+/?([?#].*)?$`;
+/** Direcciones que son el perfil de alguien. Las usan la web y la app Android: solo lo que entienden las dos. */
+export const PROFILE = {
+  youtube: '^https://(www|m|music)\\.youtube\\.com/(channel/UC[\\w-]{22}|@[^/?#]+)',
+  audius: `^https://audius\\.co/${name('trending|explore|search|feed|upload|settings|signin|signup')}`,
+  spotify: '^https://open\\.spotify\\.com/(intl-[\\w-]+/)?artist/\\w+',
+  soundcloud: `^https://(www\\.|m\\.)?soundcloud\\.com/${name('discover|search|you|charts|stream|upload|pages|terms-of-use|signin|login|popular|people|imprint|jobs|mobile|settings|messages|notifications|connect|download|app|apps|feed|library|home')}`,
+  apple: '^https://(geo\\.)?music\\.apple\\.com/(\\w\\w/)?artist/',
+  bandcamp: '^https://(?!(www|daily|get|blog)\\.)[\\w-]+\\.bandcamp\\.com/?(music/?)?([?#].*)?$',
+  deezer: '^https://www\\.deezer\\.com/(\\w\\w/)?artist/\\d+',
+  tidal: '^https://(listen\\.)?tidal\\.com/(browse/)?artist/\\d+',
+  instagram: `^https://(www\\.)?instagram\\.com/${name('explore|p|reel|reels|accounts|stories|direct|tv|about|legal')}`,
+  tiktok: '^https://(www\\.)?tiktok\\.com/@[\\w.-]+/?([?#].*)?$',
+  x: `^https://(www\\.|mobile\\.)?(x|twitter)\\.com/${name('home|search|explore|i|intent|hashtag|login|share|tos|privacy')}`,
+  facebook: `^https://(www\\.|m\\.)?facebook\\.com/${name('watch|groups|events|login|sharer|sharer.php|share|photo|photo.php|story.php|people|pages|help|policies|marketplace')}`,
+  twitch: `^https://(www\\.|m\\.)?twitch\\.tv/${name('directory|videos|p|login|search')}`,
+};
 
 /** ¿Lleva a la página de un artista? Las listas, los discos y las canciones no cuentan. */
 export function isArtist(l) {
   if (!l) return false;
-  const path = new URL(l.url).pathname;
   if (l.p === 'youtube') return !l.list && !l.video;
-  if (l.p === 'audius' || l.p === 'bandcamp') return l.p === 'audius' || /^\/(music)?$/.test(path);
-  if (l.p === 'soundcloud') return !l.url.includes('//on.') && /^\/[\w-]+$/.test(path) && !/^\/(discover|search|you|charts|stream)$/.test(path);
-  return ['spotify', 'apple', 'deezer', 'tidal'].includes(l.p) && /\/artist\//.test(`${path}/`);
+  return !!PROFILE[l.p] && new RegExp(PROFILE[l.p]).test(l.url);
 }
 
+const q = encodeURIComponent;
+// Estas piden entrar con una cuenta para buscar: se llega a ellas desde un buscador.
+const outside = (word) => ({ url: (n) => `https://duckduckgo.com/?q=${q(`${n} ${word}`)}`, hosts: ['duckduckgo.com'] });
+/** Dónde se busca a un artista en cada plataforma y qué webs se pueden abrir mientras. */
+export const FINDERS = {
+  youtube: { url: (n) => `https://music.youtube.com/search?q=${q(n)}`, hosts: ['youtube.com', 'consent.google.com'] },
+  spotify: { url: (n) => `https://open.spotify.com/search/${q(n)}/artists`, hosts: ['open.spotify.com'] },
+  soundcloud: { url: (n) => `https://m.soundcloud.com/search/people?q=${q(n)}`, hosts: ['soundcloud.com'] },
+  instagram: outside('instagram'),
+  tiktok: outside('tiktok'),
+  bandcamp: { url: (n) => `https://bandcamp.com/search?item_type=b&q=${q(n)}`, hosts: ['bandcamp.com'] },
+  deezer: { url: (n) => `https://www.deezer.com/search/${q(n)}/artist`, hosts: ['deezer.com'] },
+  tidal: outside('tidal artist'),
+  x: outside('twitter x'),
+  facebook: outside('facebook'),
+  twitch: outside('twitch'),
+};
+
+/** El identificador que hay dentro de un perfil: con él se sabe de quién es. */
+export function idOf(l) {
+  if (l.p === 'youtube') return l.channel ?? null;
+  if (l.p === 'bandcamp') return new URL(l.url).hostname.split('.')[0];
+  return isArtist(l) ? decodeURIComponent(new URL(l.url).pathname.split('/').filter(Boolean).at(-1)).replace(/^@/, '') : null;
+}
 /** Un enlace guardado, solo con campos conocidos. */
 export function cleanLink(l) {
   const read = readLink(l?.url ?? '');

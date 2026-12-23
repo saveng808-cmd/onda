@@ -6,6 +6,8 @@ import { player } from './player.js';
 let port = null;
 let asked = 0;
 const answers = new Map();
+let waiting = null;
+let panelId = 0;
 
 export const native = {
   get on() { return !!port; },
@@ -13,12 +15,22 @@ export const native = {
   google: false,
   /** Número de esta app Android; 0 en un navegador. */
   version: 0,
-  /** ¿Puede enseñar los resultados de YouTube dentro de la app? Desde la versión de diciembre. */
-  youtube: false,
-  searchYoutube: (q, hint, kind = 'video') => send({ type: 'youtube', q, hint, kind }),
-  /** connect.js dice qué hacer con el vídeo elegido ahí. */
-  onVideo() {},
-  onChannel() {},
+  /** ¿Puede abrir otras webs dentro de la app para elegir algo en ellas? */
+  panel: false,
+  /**
+   * Abre una web por encima de Onda, tal cual, y espera a que se toque algo que encaje con `pick`.
+   * `hosts` son las únicas webs que puede abrir. Con `skip` lleva un botón con ese texto. Con `keep`
+   * se queda abierta para la siguiente. Devuelve { url }, { skip: true } o {} si se cierra.
+   */
+  openPanel: (o) => new Promise((ok) => {
+    waiting?.({});
+    waiting = ok;
+    native.left = false;
+    send({ type: 'panel', id: ++panelId, url: o.url, hint: o.hint, pick: o.pick, hosts: o.hosts, skip: o.skip ?? '', keep: !!o.keep });
+  }),
+  /** Se cerró mientras se preparaba la siguiente. */
+  left: false,
+  closePanel: () => send({ type: 'panel-close' }),
   /** main.js dice qué hacer con un enlace compartido. */
   onShare() {},
   /** Permiso de Google para leer YouTube. Con `ask` puede salir la elección de cuenta. */
@@ -39,11 +51,10 @@ const ACTIONS = {
   next: () => player.next(),
   prev: () => player.prev(),
   seek: (m) => player.seek(m.time),
-  caps: (m) => { native.google = m.google === true; native.youtube = m.youtube === true; native.version = Number(m.version) || 0; dispatchEvent(new Event('onda-app')); },
+  caps: (m) => { native.google = m.google === true; native.panel = m.panel === true; native.version = Number(m.version) || 0; dispatchEvent(new Event('onda-app')); },
   auth: (m) => { answers.get(m.id)?.(m); answers.delete(m.id); },
   share: (m) => native.onShare(m.text),
-  video: (m) => native.onVideo(m.id),
-  channel: (m) => native.onChannel(m.id),
+  panel: (m) => { if (m.id !== panelId) return; const done = waiting; waiting = null; if (!done) native.left = !m.url && !m.skip; done?.(m.url ? { url: m.url } : m.skip ? { skip: true } : {}); },
   /** Alto en píxeles de la barra de estado y la de navegación. */
   insets(m) {
     document.documentElement.style.setProperty('--safe-t', `${m.top}px`);

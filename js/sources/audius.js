@@ -28,7 +28,7 @@ export function toTrack(t) {
   };
 }
 
-const toArtist = (u) => ({ kind: 'artist', ref: u.id, name: u.name || u.handle, count: u.track_count || 0, link: link(u.handle), bio: u.bio || '', ...images(u.profile_picture) });
+const toArtist = (u) => ({ kind: 'artist', ref: u.id, name: u.name || u.handle, count: u.track_count || 0, link: link(u.handle), verified: !!u.is_verified, bio: u.bio || '', ...images(u.profile_picture) });
 const toAlbum = (p) => ({
   kind: 'audius-album', ref: p.id, title: p.playlist_name, artist: p.user?.name ?? '', artistRef: p.user?.id,
   note: p.is_album ? 'Álbum' : 'Lista', count: p.track_count ?? 0, link: link(p.permalink), ...images(p.artwork),
@@ -49,7 +49,11 @@ export const audius = {
   },
   async artist(ref) {
     const id = encodeURIComponent(ref);
-    const [user, tracks] = await Promise.all([call(`/users/${id}`), call(`/users/${id}/tracks`, { limit: 50, sort: 'plays' })]);
+    const step = 100;
+    const some = (offset) => call(`/users/${id}/tracks`, { limit: step, offset, sort: 'plays' });
+    const [user, tracks] = await Promise.all([call(`/users/${id}`), some(0)]);
+    // De cien en cien, hasta tenerlas todas.
+    for (let page = tracks; page.length === step && tracks.length < 1000;) { page = await some(tracks.length).catch(() => []); tracks.push(...page); }
     return { ...toArtist(Array.isArray(user) ? user[0] : user), tracks: tracks.map(toTrack).filter(Boolean) };
   },
   /** El artista que hay detrás de audius.co/nombre. */

@@ -57,13 +57,16 @@ JavaScript sin dependencias ni compilación.
 
 ## Perfiles de artistas
 
-Crear → Artista junta en una página lo que un artista tiene en cada plataforma. Se pegan sus enlaces a mano o se traen de golpe de [Wikidata](https://www.wikidata.org) y [MusicBrainz](https://musicbrainz.org). Lo de YouTube y Audius se escucha en Onda. Spotify y SoundCloud prohíben mezclar su música con la de otros servicios, así que se quedan en botones que abren su perfil.
+Al buscar a alguien conocido, **Traer su música** crea su perfil con todas sus plataformas y sus canciones. Para los demás: Crear → Artista. La app Android abre cada plataforma con el nombre ya buscado y basta con tocar su perfil; con el primero suelen salir los demás, porque [Wikidata](https://www.wikidata.org) y [MusicBrainz](https://musicbrainz.org) saben de quién es. En un navegador hay que pegar los enlaces.
 
-Los vídeos de un canal los da el propio reproductor de YouTube a partir del canal: hasta 200, primero los más vistos. Con un enlace `@nombre` hay que averiguar antes el canal, y eso solo se puede si está en Wikidata. Los enlaces de YouTube Music ya lo llevan.
+- **Su canal de YouTube**: los vídeos los da el propio reproductor de YouTube, hasta 200 por lista, primero los más vistos. Se releen cada mes.
+- **Audius**: todas sus canciones.
+- **El resto de su catálogo**: los nombres salen de MusicBrainz, también los de sus colaboraciones. La primera vez se elige el vídeo y queda guardado. MusicBrainz se satura a menudo: se trae por tandas y, si se corta, sigue otro día.
+- **Spotify, SoundCloud y las demás** prohíben mezclar su música con la de otros servicios: son botones que abren su perfil.
 
-## Buscar en YouTube
+## Elegir en otras webs
 
-La app Android abre los resultados en la propia web de YouTube, sin modificarla ni leerla. Al tocar un vídeo, Onda lo pone en el reproductor oficial. En un navegador normal hay que pegar el enlace.
+`native.openPanel` abre en la app Android una web por encima de Onda, sin modificarla ni leerla. Solo mira a qué dirección se va y, si encaja con lo que se busca (`PROFILE` en `js/core/links.js`), se queda con ella. No carga otras webs ni pantallas de contraseña.
 
 ## Entrar con Google
 
