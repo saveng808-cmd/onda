@@ -30,6 +30,7 @@ let savedAt = 0;
 let tapped = false;          // la ha elegido el usuario, no ha llegado sola
 let relaying = false;        // buscando con qué seguir fuera de la pantalla
 let left = null;             // el vídeo que se dejó al salir, para contarlo a la vuelta
+let wanted = false;          // el vídeo no se ha pausado, aunque esté con un anuncio
 let going = 0;               // cuándo se tocó algo que se abre fuera de Onda
 
 const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
@@ -75,6 +76,7 @@ async function load(track, { at = 0 } = {}) {
   if (track.src === 'find') return void lookFor(track, mine, at);
   if (track.src === 'youtube') {
     clearAudio();
+    wanted = true;
     try { await yt.load(track.ref, at); } catch (e) { if (mine === token) fail(e.message); }
     return;
   }
@@ -113,6 +115,7 @@ async function relay(at = 0) {
   const first = q.current;
   const kept = loaded && isYt() && state.track === first.track;
   relaying = true;
+  wanted = false;
   if (kept) yt.pause(); else { yt.stop(); clearAudio(); }
   Object.assign(state, { track: first.track, time: at, dur: first.track.dur || (kept ? state.dur : 0) });
   setStatus('loading');
@@ -192,6 +195,7 @@ function finished() {
   saveQueue();
   if (entry) return void load(entry.track);
   setTime(0);
+  wanted = false;
   loaded = false;
   setStatus('paused');
 }
@@ -227,14 +231,15 @@ audio.addEventListener('error', () => {
   fail(state.track.live ? 'La emisora no responde ahora mismo.' : `No se puede reproducir «${state.track.title}».`);
 });
 
-yt.hooks.status = (s) => {
+yt.hooks.status = (s, sure = true) => {
   if (relaying) return;
   if (s === 'playing' && document.hidden) return yt.pause();
+  if (sure) wanted = s !== 'paused';
   if (s === 'playing') played(); else setStatus(s);
 };
 yt.hooks.time = (t, d) => setTime(t, d);
 yt.hooks.end = finished;
-yt.hooks.error = (code) => relaying || fail(explainYt(code));
+yt.hooks.error = (code) => { if (relaying) return; wanted = false; fail(explainYt(code)); };
 
 // --- Controles de la pantalla de bloqueo y los auriculares ---
 function setMediaInfo(track) {
@@ -272,7 +277,7 @@ document.addEventListener('visibilitychange', () => {
     left = null;
   } else if (isYt()) {
     // Si ha salido a abrir otra cosa, o se está cerrando, no toca seguir con otra canción.
-    if (busy() && Date.now() - going > 4000) relay(state.time); else yt.pause();
+    if ((busy() || wanted) && Date.now() - going > 4000) relay(state.time); else yt.pause();
   }
 });
 addEventListener('click', (e) => { if (e.target.closest?.('a[target="_blank"], input[type="file"]')) going = Date.now(); }, true);
@@ -319,6 +324,7 @@ export const player = {
     else audio.play().catch(() => {});
   },
   pause() {
+    wanted = false;
     if (relaying) { token++; relaying = false; loaded = false; }
     if (isYt()) yt.pause();
     else audio.pause();

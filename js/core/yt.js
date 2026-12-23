@@ -42,7 +42,7 @@ function onState(s) {
   else if (s === 1) { hooks.status('playing'); startPolling(); }
   else if (s === 2) { stopPolling(); hooks.status('paused'); }
   else if (s === 3) hooks.status('loading');
-  else hooks.status('paused'); // -1 y 5: esperando a que pulses
+  else hooks.status('paused', false); // -1 y 5: esperando a que pulses, o con un anuncio
 }
 
 function tick() {
