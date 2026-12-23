@@ -76,8 +76,8 @@ function sounding() {
 }
 
 const ONDA = /^https:\/\/[^/]+\/onda\//;
-const YOUTUBE = /^https:\/\/(m|music|consent)\.youtube\.com\//;
-const open = async (url) => (await (await fetch('http://localhost:9222/json')).json()).find((t) => url.test(t.url));
+const OTHER = /^https:\/\/(?!saveng808-cmd\.)/; // la web que se abre por encima de Onda
+const open = async (url) => (await (await fetch('http://localhost:9222/json')).json()).find((t) => t.type === 'page' && url.test(t.url));
 
 async function page(url = ONDA) {
   adb('forward', 'tcp:9222', `localabstract:webview_devtools_remote_${pid()}`);
@@ -221,37 +221,64 @@ if (PART === 'fuentes') {
   check('entrar con Google responde', !!pid() && (!!said || /com\.google/.test(top)), said || top);
   if (!top.includes(APP)) { sh('input keyevent 4'); await wait(3); launch(); await wait(2); }
   console.log('Al volver sin entrar:', (await web.run('return entry')) || 'sigue esperando');
-  // Buscar en YouTube sin salir de la app. La página se abre como lo haría una persona y no se lee:
-  // el toque en un vídeo se imita cambiando de dirección, que es lo que ve la app.
-  check('la app ofrece buscar en YouTube', await web.run("const { native } = await import('/onda/js/core/native.js'); return native.youtube === true"));
-  const search = (code) => web.run(`const c = await import('/onda/js/ui/connect.js'); ${code}`);
+  // Elegir en otras webs sin salir de la app. Se abren como lo haría una persona y no se leen:
+  // el toque se imita cambiando de dirección, que es lo único que mira la app.
+  check('la app ofrece buscar en otras webs', await web.run("const { native } = await import('/onda/js/core/native.js'); return native.panel === true"));
+  /** Hace como si se tocara un enlace en la web de encima. */
+  async function tap(code, name) {
+    const other = await page(OTHER);
+    await wait(9);
+    if (name) shot(name);
+    console.log('  abierta:', (await other.run('return location.href')).slice(0, 90));
+    await other.run(`setTimeout(() => { ${code} }, 300)`);
+    other.close();
+  }
+  const gone = () => until(async () => !(await open(OTHER)), 15);
+  const search = (code) => web.run(`const c = await import('/onda/js/ui/connect.js'); ${code}; return true`);
+
   await search("c.searchInside('wallace diosa')");
-  check('se abre la web de YouTube dentro', !!(await until(() => open(YOUTUBE), 30)));
-  await wait(10);
-  shot('8-youtube');
+  check('se abre la web de YouTube dentro', !!(await until(() => open(OTHER), 30)));
+  await wait(5);
   sh('input keyevent 4');
-  check('atrás vuelve a Onda', !!(await until(async () => !(await open(YOUTUBE)), 15)) && !!pid());
-  for (const [way, go] of [['enlace', "location.href = '/watch?v=M7lc1UVf-VE'"], ['sin recargar', "history.pushState({}, '', '/watch?v=GX8Hg6kWQYI')"]]) {
+  check('atrás vuelve a Onda', !!(await gone()) && !!pid());
+  for (const [way, go, id] of [['enlace', "location.href = '/watch?v=M7lc1UVf-VE'", 'M7lc1UVf-VE'], ['sin recargar', "history.pushState({}, '', '/watch?v=GX8Hg6kWQYI')", 'GX8Hg6kWQYI']]) {
     await search("c.searchInside('wallace diosa')");
-    const yt = await page(YOUTUBE);
-    await wait(6);
-    await yt.run(`setTimeout(() => { ${go} }, 300)`);
-    yt.close();
-    const id = go.match(/v=([\w-]{11})/)[1];
+    await tap(go, way === 'enlace' && '8-youtube');
     const now = await until(() => web.run(`return player.state.track?.id === 'youtube:${id}' && player.state.track.title`), 30);
-    check(`un vídeo elegido llega a Onda (${way})`, !!now && !(await open(YOUTUBE)), now || await web.run('return JSON.stringify(player.state.track)'));
-    await wait(4);
+    check(`un vídeo elegido llega a Onda (${way})`, !!now && !!(await gone()), now || '');
+    await wait(3);
     console.log('  reproductor:', await web.run('return player.state.status'));
-    if (way === 'enlace') shot('8-youtube-suena');
     await web.run('player.pause()');
   }
-  await search("window.channel = ''; c.searchChannel('XXXTENTACION', (id) => { channel = id; })");
-  const music = await page(YOUTUBE);
-  await wait(12);
-  shot('8-canal');
-  await music.run("setTimeout(() => history.pushState({}, '', '/channel/UCM9r1xn6s30OnlJWb-jc3Sw'), 300)");
-  music.close();
-  check('el canal elegido llega a Onda', !!(await until(() => web.run("return channel === 'UCM9r1xn6s30OnlJWb-jc3Sw'"), 15)));
+  for (const [p, go, want] of [
+    ['soundcloud', "history.pushState({}, '', '/rosaliaofficial')", 'https://soundcloud.com/rosaliaofficial'],
+    ['instagram', "location.href = 'https://www.instagram.com/rosalia.vt/?hl=es'", 'https://www.instagram.com/rosalia.vt'],
+  ]) {
+    await search(`window.got = ''; c.pickProfile('Rosalía', '${p}').then((l) => { got = l?.url ?? 'nada'; })`);
+    await tap(go, `8-perfil-${p}`);
+    const got = await until(() => web.run('return got'), 15);
+    check(`el perfil de ${p} llega a Onda`, got === want && !!(await gone()), got);
+  }
+  // El asistente entero: se salta YouTube, se elige Spotify y con ese salen los demás.
+  await web.run("for (const d of document.querySelectorAll('dialog[open]')) d.close(); const { store } = await import('/onda/js/core/store.js'); const { editProfile } = await import('/onda/js/ui/profile.js'); const p = store.createProfile('Rosalía'); window.artist = p.id; location.hash = '#/perfil/' + p.id; await new Promise((ok) => setTimeout(ok, 1500)); editProfile(p.id)");
+  await wait(4);
+  shot('8-perfiles');
+  await web.run("document.querySelector('.edit-links .btn.solid').click()");
+  await until(() => open(/music\.youtube\.com/), 30);
+  await wait(9);
+  shot('8-perfil-youtube');
+  sh('input tap 990 210'); // Saltar
+  check('saltar pasa a la siguiente plataforma', !!(await until(() => open(/open\.spotify\.com/), 20)));
+  await tap("history.pushState({}, '', '/intl-es/artist/7ltDVBr6mKbRvohxheJ9h1')", '8-perfil-spotify');
+  const links = await until(() => web.run("const { store } = await import('/onda/js/core/store.js'); const l = store.profile(artist).links.map((x) => x.p); return l.length > 5 && l.join(' ')"), 60);
+  check('con el de Spotify salen los demás perfiles', !!links && !!(await gone()), links || '');
+  const songs = await until(() => web.run("const { store } = await import('/onda/js/core/store.js'); return store.profile(artist).videos.length"), 60);
+  check('y su música de YouTube', songs > 20, `${songs} vídeos`);
+  await wait(3);
+  shot('8-perfiles-listos');
+  await web.run("document.querySelector('dialog[open]')?.close()");
+  await wait(2);
+  shot('8-artista');
 
   sh(`am start -W -n ${APP}/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI'`);
   const list = await until(() => web.run("return location.hash.startsWith('#/lista/') && document.querySelectorAll('.page .track').length"), 60);
