@@ -4,11 +4,24 @@
 import { player } from './player.js';
 
 let port = null;
+let asked = 0;
+const answers = new Map();
 
 export const native = {
   get on() { return !!port; },
+  /** ¿Se puede entrar con una cuenta de Google? Solo en la app, y si el móvil tiene sus servicios. */
+  google: false,
+  /** Número de esta app Android; 0 en un navegador. */
+  version: 0,
   /** main.js dice qué hacer con un enlace compartido. */
   onShare() {},
+  /** Permiso de Google para leer YouTube. Con `ask` puede salir la elección de cuenta. */
+  auth: ({ ask = false, old = '' } = {}) => new Promise((ok, no) => {
+    if (!port) return no(new Error('error'));
+    const id = ++asked;
+    answers.set(id, (m) => (m.token ? ok(m.token) : no(new Error(m.error || 'error'))));
+    port.postMessage(JSON.stringify({ type: 'auth', id, ask, old }));
+  }),
   save: (name, text) => port?.postMessage(JSON.stringify({ type: 'save', name, text })),
 };
 
@@ -20,6 +33,8 @@ const ACTIONS = {
   next: () => player.next(),
   prev: () => player.prev(),
   seek: (m) => player.seek(m.time),
+  caps: (m) => { native.google = m.google === true; native.version = Number(m.version) || 0; dispatchEvent(new Event('onda-app')); },
+  auth: (m) => { answers.get(m.id)?.(m); answers.delete(m.id); },
   share: (m) => native.onShare(m.text),
   /** Alto en píxeles de la barra de estado y la de navegación. */
   insets(m) {

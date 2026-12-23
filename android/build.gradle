@@ -1,0 +1,43 @@
+plugins { id 'com.android.application' version '8.13.0' }
+
+android {
+    namespace 'io.github.saveng808cmd.onda'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.saveng808cmd.onda'
+        minSdk 26
+        targetSdk 35
+        versionCode((project.findProperty('numero') ?: '1') as int)
+        versionName "1.${versionCode}"
+    }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src']
+        res.srcDirs = ['res']
+        assets.srcDirs = ['assets']
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        // La de pruebas se recorta igual que la buena, para probar lo mismo que se publica.
+        debug {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    lint { checkReleaseBuilds false }
+}
+
+dependencies {
+    // Entrar con la cuenta de Google. No hay claves: Google reconoce la app por su firma.
+    implementation 'com.google.android.gms:play-services-auth:22.0.0'
+}

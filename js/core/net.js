@@ -2,14 +2,14 @@
 const cache = new Map();
 const TTL = 10 * 60 * 1000;
 
-export async function getJson(url, { timeout = 12000, fresh = false } = {}) {
+export async function getJson(url, { timeout = 12000, fresh = false, headers } = {}) {
   const hit = cache.get(url);
   if (!fresh && hit && Date.now() - hit.at < TTL) return hit.data;
 
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {
-    const res = await fetch(url, { signal: ctl.signal });
+    const res = await fetch(url, { signal: ctl.signal, headers });
     if (!res.ok) {
       const err = new Error(`HTTP ${res.status}`);
       err.status = res.status;

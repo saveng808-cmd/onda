@@ -5,11 +5,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 const APP = 'io.github.saveng808cmd.onda';
 const ADB = `${process.env.ANDROID_HOME}/platform-tools/adb`;
-const adb = (...args) => execFileSync(ADB, args, { encoding: 'utf8', maxBuffer: 64e6 });
+const adb = (...args) => execFileSync(ADB, args, { encoding: 'utf8', maxBuffer: 64e6, timeout: 60000 });
 const sh = (cmd) => adb('shell', cmd);
 const wait = (s) => new Promise((ok) => setTimeout(ok, s * 1000));
 mkdirSync('capturas', { recursive: true });
-const shot = (name) => writeFileSync(`capturas/${name}.png`, execFileSync(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 }));
+const shot = (name) => writeFileSync(`capturas/${name}.png`, execFileSync(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6, timeout: 30000 }));
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -30,6 +30,8 @@ process.on('exit', () => {
     try { console.log(sh('logcat -d -v brief "*:E" | grep -iE "onda|chromium|DEBUG|lowmemory|died" | tail -40')); } catch { /* nada */ }
   }
 });
+// Si algo se queda colgado, se corta y se ve por dónde iba.
+setTimeout(() => { console.log('FALLA la prueba lleva 8 minutos: se corta'); process.exit(1); }, 8 * 60 * 1000).unref();
 const pid = () => sh(`pidof ${APP} || true`).trim();
 const launch = () => sh(`am start -W -n ${APP}/.MainActivity`);
 
@@ -40,6 +42,22 @@ function session() {
     state: Number(block.match(/state=PlaybackState \{state=(?:\w+\()?(\d)/)?.[1] ?? 0),
     title: block.match(/description=(.*)/)?.[1] ?? '',
   };
+}
+/** Abre el panel de notificaciones y dice si se ven el título y el botón de pausa. */
+async function controlsInSight(name) {
+  const title = session().title.slice(0, 12);
+  sh('cmd statusbar expand-notifications');
+  await wait(4);
+  const seen = await until(() => {
+    sh('uiautomator dump /sdcard/panel.xml');
+    const panel = sh('cat /sdcard/panel.xml');
+    return panel.includes(title.replace(/&/g, '&amp;')) && /content-desc="(Pause|Pausa)/.test(panel);
+  }, 12, 3);
+  shot(name);
+  if (!seen) console.log(sh('dumpsys notification --noredact').split('NotificationRecord').find((r) => r.includes(APP))?.slice(0, 1500) ?? 'Android no tiene la notificación');
+  sh('cmd statusbar collapse');
+  await wait(2);
+  return !!seen;
 }
 /** Lo que de verdad sale por el altavoz. */
 function sounding() {
@@ -58,7 +76,8 @@ async function page() {
   ws.onclose = () => { for (const w of waiting.values()) w({ result: { exceptionDetails: { exception: { description: 'la web se ha cerrado' } } } }); };
   ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m); waiting.delete(m.id); };
   const run = (code) => new Promise((ok, no) => {
-    waiting.set(++id, (m) => (m.result?.exceptionDetails ? no(new Error(JSON.stringify(m.result.exceptionDetails.exception?.description ?? m.result))) : ok(m.result?.result?.value)));
+    const late = setTimeout(() => no(new Error('la web no contesta')), 60000);
+    waiting.set(++id, (m) => { clearTimeout(late); (m.result?.exceptionDetails ? no(new Error(JSON.stringify(m.result.exceptionDetails.exception?.description ?? m.result))) : ok(m.result?.result?.value)); });
     ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { awaitPromise: true, returnByValue: true, userGesture: true, expression: `(async () => { const { player } = await import('/onda/js/core/player.js'); ${code} })()` } }));
   });
   return { run, close: () => ws.close() };
@@ -108,6 +127,7 @@ await web.run('player.seek(player.state.dur - 35)');
 await wait(4);
 const before = session().title;
 web.close();
+sh('locksettings set-pin 1234'); // para que haya pantalla de bloqueo
 sh('input keyevent 223');
 await wait(3);
 check('la pantalla está apagada', /mWakefulness=(Asleep|Dozing)/.test(sh('dumpsys power')));
@@ -139,13 +159,11 @@ check('siguiente desde los auriculares', await press('next', () => session().tit
 sh('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent 224');
 await wait(4);
 shot('5-bloqueo');
+sh('locksettings clear --old 1234');
+await wait(1);
 sh('wm dismiss-keyguard');
-await wait(2);
-sh('cmd statusbar expand-notifications');
 await wait(3);
-shot('6-notificacion');
-sh('cmd statusbar collapse');
-await wait(3);
+check('los controles se ven en el panel', await controlsInSight('6-notificacion'));
 shot('7-de-vuelta');
 web = await page();
 const back = await web.run('return { status: player.state.status, time: player.state.time, log: window.log }');
@@ -177,8 +195,18 @@ for (const [name, code] of [
 }
 }
 
-// ---------- Enlace compartido desde otra app ----------
+// ---------- Cuenta de Google y enlace compartido desde otra app ----------
 if (PART === 'fuentes') {
+  check('la app dice su versión y ofrece Google', await web.run("const { native } = await import('/onda/js/core/native.js'); return native.google === true && native.version > 0"));
+  // Aquí no hay ninguna cuenta: basta con que Google conteste o enseñe su pantalla.
+  await web.run("const { native } = await import('/onda/js/core/native.js'); window.entry = ''; native.auth({ ask: true }).then(() => { entry = 'dentro'; }, (e) => { entry = e.message; })");
+  await wait(10);
+  const top = sh('dumpsys activity activities').match(/topResumedActivity=.*/)?.[0] ?? '';
+  shot('8-google');
+  const said = await web.run('return entry');
+  check('entrar con Google responde', !!pid() && (!!said || /com\.google/.test(top)), said || top);
+  if (!top.includes(APP)) { sh('input keyevent 4'); await wait(3); launch(); await wait(2); }
+  console.log('Al volver sin entrar:', (await web.run('return entry')) || 'sigue esperando');
   sh(`am start -W -n ${APP}/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI'`);
   const list = await until(() => web.run("return location.hash.startsWith('#/lista/') && document.querySelectorAll('.page .track').length"), 60);
   check('importa una lista compartida desde YouTube', list > 20, `${list} vídeos`);

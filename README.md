@@ -14,7 +14,7 @@ Doble clic en `abrir-onda.cmd`. No hay que instalar nada. Se abre en http://loca
 - **Android:** descarga la APK, ábrela y acepta instalar aplicaciones de origen desconocido. Si el móvil corta la música al rato, quita la restricción de batería de Onda (Ajustes → Aplicaciones → Onda → Batería → Sin restricciones).
 - **iPhone (Safari):** abre la web, Compartir → Añadir a pantalla de inicio.
 
-La APK carga la web publicada, así que los cambios de la web llegan solos. Solo hay que instalar otra APK si cambia la parte de Android.
+La APK carga la web publicada, así que los cambios de la web llegan solos. Solo hay que instalar otra APK si cambia la parte de Android, y la propia app avisa.
 
 ## De dónde sale la música
 
@@ -26,7 +26,7 @@ La APK carga la web publicada, así que los cambios de la web llegan solos. Solo
 | Mis MP3 | Lo que añadas tú, guardado en el móvil | No | Sí, y sin conexión |
 | YouTube | Todo lo que se deje ver fuera de su web | Los suyos | No |
 
-**YouTube** suena siempre en su reproductor oficial, a la vista y con sus anuncios, porque así lo piden sus normas. Pegar un enlace en el buscador funciona sin más; para buscar hace falta una clave gratuita de Google (Ajustes → YouTube). Si hay canciones en las fuentes libres, YouTube se queda en un botón para no gastar búsquedas.
+**YouTube** suena siempre en su reproductor oficial, a la vista y con sus anuncios, porque así lo piden sus normas. Para buscar en él, en Android se entra con la cuenta de Google. Sin cuenta también se puede: pega un enlace, o busca el vídeo en YouTube y toca Compartir → Onda. En la web queda la opción de usar una clave de API (Ajustes → YouTube → Avanzado). Si hay canciones en las fuentes libres, YouTube se queda en un botón para no gastar búsquedas.
 
 Spotify y SoundCloud no permiten mezclarse con otras fuentes: Onda solo abre su búsqueda en su app.
 
@@ -34,10 +34,10 @@ Spotify y SoundCloud no permiten mezclarse con otras fuentes: Onda solo abre su 
 
 Biblioteca → + → Importar.
 
-- **YouTube y YouTube Music:** pega el enlace de una lista pública u oculta, tuya o de otra persona. En Android también vale Compartir → Onda desde YouTube. Sin clave, hasta 200 vídeos por lista.
+- **YouTube y YouTube Music:** pega el enlace de una lista pública u oculta, tuya o de otra persona. En Android también vale Compartir → Onda desde YouTube. Así se leen hasta 200 vídeos por lista. Al entrar con Google salen también tus listas privadas, sin límite.
 - **Spotify:** pide tus datos en la privacidad de tu cuenta y elige el ZIP. Trae las listas creadas y las guardadas. También se admite un CSV (Exportify, TuneMyMusic, Soundiiz) o texto con una canción por línea. Sus normas no permiten usar su API en una app que reproduce otros servicios, así que Onda no lee enlaces de Spotify.
 
-De una lista de Spotify solo llegan los nombres. Cada canción se busca en tus MP3, en Audius (solo cuentas verificadas) y, al ponerla, en YouTube. Si la versión no es la buena: ⋯ → Elegir otra versión. YouTube permite 100 búsquedas al día con una clave gratuita; lo encontrado no se vuelve a buscar.
+De una lista de Spotify solo llegan los nombres. Cada canción se busca en tus MP3, en Audius (solo cuentas verificadas) y, al ponerla, en YouTube. Si la versión no es la buena: ⋯ → Elegir otra versión. YouTube permite 100 búsquedas al día, entre todos los que usan la misma app; lo encontrado no se vuelve a buscar.
 
 ## Tus datos
 
@@ -50,9 +50,15 @@ JavaScript sin dependencias ni compilación.
 - `js/core/`: cola, reproductor, biblioteca, etiquetas MP3 y envoltorio de YouTube.
 - `js/sources/`: una fuente por archivo. Todas devuelven canciones con la misma forma (`cleanTrack` en `store.js`).
 - `js/ui/`: pantallas y reproductor. El color de cada pantalla sale de la carátula (`color.js`).
-- `js/core/native.js`: puente con la app Android.
-- `android/`: la app Android, sin Gradle ni librerías. La compila, la prueba y la publica `.github/workflows/android.yml` cada vez que cambia esa carpeta.
+- `js/core/native.js`: puente con la app Android. `js/core/account.js`: la cuenta de Google.
+- `android/`: la app Android. Su única librería es la de Google para entrar con la cuenta. La compila, la prueba y la publica `.github/workflows/android.yml` cada vez que cambia esa carpeta.
 - `sw.js`: guarda la app para abrirla sin conexión. **Si añades un archivo a `js/`, ponlo en su lista.**
 - `icons/dibujar.ps1`: vuelve a dibujar los iconos.
 
-Pruebas, con el servidor en marcha: `/tests/index.html` (lógica) y `/tests/sin-conexion.html` (que `sw.js` guarda todos los archivos).
+## Entrar con Google
+
+La app no lleva claves: Google la reconoce por su nombre (`io.github.saveng808cmd.onda`) y su firma. Quien publique su propia copia tiene que registrar la suya en Google Cloud, con un cliente OAuth de tipo Android y la YouTube Data API v3 activada. El permiso es `youtube.readonly`. Qué se hace con los datos: [privacidad](https://saveng808-cmd.github.io/onda/privacidad.html).
+
+## Pruebas
+
+Con el servidor en marcha: `/tests/index.html` (lógica) y `/tests/sin-conexion.html` (que `sw.js` guarda todos los archivos).

@@ -315,3 +315,15 @@ noscript { display: block; padding: 40px var(--pad); }
 .versions { padding-bottom: 16px; }
 .versions .inline { padding-top: 20px; }
 .inline .btn { flex: none; }
+
+/* ---- Cuenta de Google ---- */
+.btn.google { background: #fff; color: #1f1f1f; border-color: #fff; font-weight: 600; }
+.g-logo { width: 20px; height: 20px; }
+.sign-in { margin-top: 14px; }
+.note.small { font-size: 13px; max-width: 44ch; }
+.or { color: var(--ink2); font-size: 14px; margin: 6px 0 10px; }
+.locked { padding: 4px 0 20px; }
+.locked .note a, .sign-in a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.pick { margin: 12px 0 20px; }
+.pick h3 { font-size: 17px; }
+.update { margin: 0 0 20px; }

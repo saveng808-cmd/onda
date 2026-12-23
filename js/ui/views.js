@@ -1,11 +1,14 @@
 // Las pantallas. Cada función devuelve un elemento que se va rellenando solo.
-import { h, icon, iconButton, art, toast, askName, sheet, sortable, ytLogo, span } from './dom.js';
+import { h, icon, iconButton, art, toast, askName, sheet, sortable, ytLogo, span, logo } from './dom.js';
 import { trackList, trackRow, shelf, markPlaying, playButton, link } from './rows.js';
 import { GENRES, genre as findGenre } from './genres.js';
 import { tintOf, ownTint, tone } from './color.js';
 import { player } from '../core/player.js';
 import { store } from '../core/store.js';
 import { native } from '../core/native.js';
+import { account } from '../core/account.js';
+import { googleSignIn } from './connect.js';
+import { appCard, updateCard } from './update.js';
 import { yt } from '../core/yt.js';
 import { audius } from '../sources/audius.js';
 import { archive } from '../sources/archive.js';
@@ -13,13 +16,11 @@ import { radio } from '../sources/radio.js';
 import { local } from '../sources/local.js';
 import { youtube, videoId, playlistId } from '../sources/youtube.js';
 
-const APK = 'https://github.com/saveng808-cmd/onda/releases/latest/download/onda.apk';
 const count = (n, one, many) => `${n.toLocaleString('es')} ${n === 1 ? one : many}`;
 const songs = (n) => count(n, 'canción', 'canciones');
 const total = (tracks) => { const s = tracks.reduce((a, t) => a + t.dur, 0); return s ? span(s) : ''; };
 const countryName = (code) => { try { return new Intl.DisplayNames('es', { type: 'region' }).of(code); } catch { return code; } };
 const empty = (title, text) => h('p', { class: 'empty' }, h('b', null, title), text);
-const logo = () => h('span', { class: 'logo' }, h('img', { src: 'icons/icon-192.png', alt: '' }));
 const skeleton = (n, cls = '') => h('div', { class: `wait ${cls}`, role: 'status', 'aria-label': 'Cargando' }, Array.from({ length: n }, () => h('i')));
 
 /** Carga algo y lo pinta en `box`, con su espera y su error con reintento. */
@@ -105,7 +106,7 @@ export function home() {
     el.classList.toggle('only', filter === 'directo');
   }
 
-  const el = h('div', { class: 'view' }, h('header', { class: 'top' }, h('a', { href: '#/ajustes', 'aria-label': 'Ajustes' }, logo()), chips), hello, quick, rows);
+  const el = h('div', { class: 'view' }, h('header', { class: 'top' }, h('a', { href: '#/ajustes', 'aria-label': 'Ajustes' }, logo()), chips), updateCard(), hello, quick, rows);
   let country = store.settings.country;
   store.on('change', (e) => { if (e.detail === 'settings' && store.settings.country !== country) { country = store.settings.country; paintRadios(); } });
   el.onshow = () => {
@@ -160,7 +161,7 @@ export function search(initial = '') {
     const el = h('section', null, h('h2', { class: 'with-logo' }, ytLogo(), 'YouTube'), box);
     const ask = () => fill(box, friendly(() => youtube.search(q)), (t) => (t.length ? trackList(t) : h('p', { class: 'note' }, 'YouTube no encuentra nada.')));
     if (!youtube.ready) {
-      box.append(h('p', { class: 'note' }, 'Para buscar aquí en YouTube hace falta una clave gratuita de Google. ', h('a', { class: 'link', href: '#/ajustes' }, 'Ponerla en Ajustes')));
+      box.append(account.can ? googleSignIn(go) : h('p', { class: 'note' }, 'Búscalo en YouTube y pega aquí el enlace del vídeo.'));
       return el;
     }
     yt.preload();
@@ -363,7 +364,7 @@ function missing(tracks) {
   const n = tracks.filter((t) => t.src === 'find').length;
   if (!n) return '';
   const what = n === 1 ? '1 se busca al ponerla' : `${n} se buscan al ponerlas`;
-  return youtube.ready ? `${what} (YouTube deja 100 búsquedas al día)` : h('span', null, `${n} no ${n === 1 ? 'está' : 'están'} en las fuentes libres. Para ${n === 1 ? 'oírla' : 'oírlas'} en YouTube, `, h('a', { class: 'link on', href: '#/ajustes' }, 'pon tu clave'));
+  return youtube.ready ? `${what} (YouTube deja 100 búsquedas al día)` : h('span', null, `${n} no ${n === 1 ? 'está' : 'están'} en las fuentes libres. Tócala${n === 1 ? '' : 's'} para traerla${n === 1 ? '' : 's'} de YouTube`, account.can ? [' o ', h('a', { class: 'link on', href: '#/ajustes' }, 'entra con Google')] : '');
 }
 
 export function list(id) {
@@ -487,22 +488,35 @@ export function settings() {
 
   return h('div', { class: 'view settings' },
     h('header', { class: 'top' }, iconButton('back', 'Volver', () => history.back()), h('h1', null, 'Ajustes')),
-    android ? h('a', { class: 'get-app', href: APK }, logo(), h('span', { class: 'grow' }, h('b', null, 'Onda para Android'), h('span', { class: 't2' }, 'Sigue sonando con la pantalla apagada')), icon('down')) : '',
+    android ? appCard('Onda para Android', 'Sigue sonando con la pantalla apagada') : updateCard(),
     h('section', null, h('h2', null, 'Color'), accents),
     h('section', null, h('h2', null, h('label', { for: 'country' }, 'País de las radios')), country),
-    h('section', null, h('h2', { class: 'with-logo' }, ytLogo(), 'YouTube'),
-      h('p', null, 'Con una clave gratuita de Google puedes buscar en YouTube desde Onda. Los vídeos suenan en su reproductor, con sus anuncios y con la pantalla encendida.'),
-      h('details', null, h('summary', null, 'Cómo conseguir la clave'), h('ol', null,
-        h('li', null, 'Entra en ', out('https://console.cloud.google.com/projectcreate', 'Google Cloud'), ' con tu cuenta y crea un proyecto.'),
-        h('li', null, 'Activa la ', out('https://console.cloud.google.com/apis/library/youtube.googleapis.com', 'YouTube Data API v3'), '.'),
-        h('li', null, 'En ', out('https://console.cloud.google.com/apis/credentials', 'Credenciales'), ', crea una clave de API.'),
-        h('li', null, 'Restríngela a YouTube Data API v3 y a esta web: ', h('code', null, `${location.origin}/*`)))),
-      h('label', { for: 'ytkey' }, 'Clave de API'), keyForm,
-      h('p', { class: 'note' }, 'Se guarda solo en este dispositivo. Al usar YouTube aceptas sus ', out('https://www.youtube.com/t/terms', 'condiciones'), ' y la ', out('https://policies.google.com/privacy', 'política de privacidad de Google'), '.')),
+    youtubeSettings(key, keyForm, out),
     h('section', null, h('h2', null, 'Copia de seguridad'), h('p', null, 'Guarda tus favoritas, listas e historial en un archivo. Los MP3 no se incluyen.'),
       h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn', onclick: exportNow }, 'Guardar copia'), h('button', { type: 'button', class: 'btn', onclick: () => importer.click() }, 'Recuperar copia'), importer)),
     h('section', null, h('h2', null, 'De dónde sale la música'), h('ul', null,
       h('li', null, out('https://audius.co', 'Audius'), ': canciones publicadas por sus artistas.'),
       h('li', null, out('https://archive.org/details/etree', 'Internet Archive'), ': conciertos con permiso de los grupos y discos de sellos de internet.'),
       h('li', null, out('https://www.radio-browser.info', 'Radio Browser'), ': directorio abierto de emisoras.'))));
+}
+
+/** En la app se entra con Google. En la web queda la clave, para quien la quiera. */
+function youtubeSettings(key, keyForm, out) {
+  const box = h('div');
+  const paint = () => box.replaceChildren(...(account.on
+    ? [h('p', null, 'Estás dentro con tu cuenta de Google. Onda puede ver tus listas y buscar vídeos, nada más.'),
+      h('div', { class: 'btns' }, h('a', { class: 'btn', href: '#/importar' }, icon('import'), 'Importar mis listas'), h('button', { type: 'button', class: 'btn', onclick: async () => { await account.signOut(); toast('Has salido de tu cuenta'); paint(); } }, 'Salir'))]
+    : account.can ? [h('p', null, 'Entra para importar tus listas y buscar en YouTube.'), googleSignIn(paint)]
+      : [h('p', null, 'Para traer un vídeo o una lista, pega su enlace en Buscar. En la app Android también puedes entrar con tu cuenta de Google.')]));
+  paint();
+  return h('section', null, h('h2', { class: 'with-logo' }, ytLogo(), 'YouTube'), box,
+    h('p', { class: 'note' }, 'Los vídeos suenan en el reproductor de YouTube, con sus anuncios y con la pantalla encendida.'),
+    account.can ? '' : h('details', null, h('summary', null, 'Avanzado: buscar con una clave de API'), h('ol', null,
+      h('li', null, 'Entra en ', out('https://console.cloud.google.com/projectcreate', 'Google Cloud'), ' con tu cuenta y crea un proyecto.'),
+      h('li', null, 'Activa la ', out('https://console.cloud.google.com/apis/library/youtube.googleapis.com', 'YouTube Data API v3'), '.'),
+      h('li', null, 'En ', out('https://console.cloud.google.com/apis/credentials', 'Credenciales'), ', crea una clave de API.'),
+      h('li', null, 'Restríngela a YouTube Data API v3 y a esta web: ', h('code', null, `${location.origin}/*`))),
+    h('label', { for: 'ytkey' }, 'Clave de API'), keyForm,
+    h('p', { class: 'note' }, 'Se guarda solo en este dispositivo.')),
+    h('p', { class: 'note' }, out('https://www.youtube.com/t/terms', 'Condiciones de YouTube'), ' · ', out('https://policies.google.com/privacy', 'Privacidad de Google'), ' · ', out(new URL('privacidad.html', document.baseURI).href, 'Privacidad de Onda')));
 }

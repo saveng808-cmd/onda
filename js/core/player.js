@@ -26,6 +26,7 @@ let fails = 0;
 let seekOnLoad = 0;
 let objectUrl = null;
 let savedAt = 0;
+let tapped = false;          // la ha elegido el usuario, no ha llegado sola
 let firstSkipped = null;     // primera que se saltó con la pantalla apagada
 const videoOnly = new Set(); // importadas que no están en las fuentes libres
 
@@ -83,7 +84,13 @@ async function lookFor(track, mine, at) {
   yt.stop();
   const video = !document.hidden;
   let real = null;
-  try { real = await finder.find(track, { video }); } catch (e) { if (mine === token) fail(e.message); return; }
+  try { real = await finder.find(track, { video }); } catch (e) {
+    if (mine !== token) return;
+    if (!e.needsAccount || !tapped) return fail(e.message);
+    loaded = false;
+    setStatus('paused');
+    return emit('locked', track);
+  }
   if (mine !== token) return;
   if (real) { swap(track.id, real); return void load(real, { at }); }
   if (video) return fail(`No encuentro «${track.title}».`);
@@ -132,6 +139,7 @@ function played() {
 }
 
 function finished() {
+  tapped = false;
   const entry = nextPlayable({ auto: true });
   if (entry) return void load(entry.track);
   setTime(0);
@@ -253,6 +261,7 @@ export const player = {
   playFrom(tracks, start = 0, context = null) {
     fails = 0;
     firstSkipped = null;
+    tapped = true;
     const entry = q.set(tracks, start, context);
     saveQueue();
     if (entry) load(entry.track);
@@ -265,6 +274,7 @@ export const player = {
 
   play() {
     if (!state.track) return;
+    tapped = true;
     // Una emisora en pausa se vuelve a conectar para seguir en directo.
     if (!loaded || state.status === 'error' || state.track.live) return void load(state.track, { at: state.track.live ? 0 : state.time });
     if (isYt()) yt.play();
@@ -278,6 +288,7 @@ export const player = {
   toggle() { if (state.status === 'playing' || state.status === 'loading') this.pause(); else this.play(); },
 
   next() {
+    tapped = false;
     const entry = nextPlayable();
     if (entry) load(entry.track);
     else if (!document.hidden) emit('end');
@@ -289,6 +300,7 @@ export const player = {
     if (entry) load(entry.track);
   },
   jump(qid) {
+    tapped = true;
     const entry = q.jump(qid);
     saveQueue();
     if (entry) load(entry.track);
@@ -303,10 +315,11 @@ export const player = {
   },
 
   /** Cambia una canción por otra versión, también en la cola. Si es la que suena, empieza la nueva. */
-  replace(id, real) {
+  replace(id, real, { play = false } = {}) {
     const now = state.track?.id === id;
     swap(id, real);
     if (now) load(real);
+    else if (play) this.playFrom([real]);
   },
 
   addNext(...tracks) { enqueue('addNext', tracks); },

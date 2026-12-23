@@ -1,6 +1,7 @@
 import { h, icon, toast } from './ui/dom.js';
 import { home, search, disc, album, artist, genre, library, favorites, stations, recent, mp3, list, settings } from './ui/views.js';
 import { importer, sharedRoute } from './ui/importer.js';
+import { takeShared } from './ui/connect.js';
 import { startPlayerUi } from './ui/nowplaying.js';
 import { markPlaying } from './ui/rows.js';
 import { store } from './core/store.js';
@@ -76,7 +77,8 @@ tabs.append(...NAV.map(([id, label, ic]) => h('a', {
 addEventListener('hashchange', route);
 
 /** Un enlace compartido desde YouTube, WhatsApp… (con la app Android o con la web instalada). */
-function openShared(text) {
+async function openShared(text) {
+  if (await takeShared(text)) return;
   const to = sharedRoute(text);
   if (!to) return toast('Ahí no hay ningún enlace.');
   if (history.state?.player) history.back();
@@ -85,7 +87,7 @@ function openShared(text) {
 native.onShare = openShared;
 const query = new URLSearchParams(location.search);
 const shared = ['url', 'text', 'title'].map((k) => query.get(k)).find((v) => /https?:/.test(v ?? ''));
-if (location.search) history.replaceState(null, '', location.pathname + (shared ? sharedRoute(shared) : location.hash));
+if (location.search) history.replaceState(null, '', location.pathname + location.hash);
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 if (history.state?.player) history.replaceState(null, '');
 
@@ -94,6 +96,7 @@ store.on('full', () => toast('No queda espacio para guardar cambios en este disp
 // Las carátulas de tus MP3 tienen que estar listas antes de pintar.
 await Promise.race([local.all().catch(() => []), new Promise((ok) => setTimeout(ok, 800))]);
 startPlayerUi();
+if (shared && !await takeShared(shared)) history.replaceState(null, '', sharedRoute(shared));
 route();
 youtube.refreshSaved().catch(() => {});
 

@@ -236,3 +236,5 @@ export function sortable(listEl, onMove) {
     requestAnimationFrame(() => host.querySelectorAll('.grip')[to]?.focus());
   });
 }
+
+export const logo = () => h('span', { class: 'logo' }, h('img', { src: 'icons/icon-192.png', alt: '' }));

@@ -26,7 +26,7 @@ function write(key, value) {
 }
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
-const DEFAULTS = { accent: 'coral', country: guessCountry(), ytKey: '' };
+const DEFAULTS = { accent: 'coral', country: guessCountry(), ytKey: '', google: false };
 
 const db = {
   favs: asArray(read('favs', [])),

@@ -3,6 +3,8 @@ import { h, icon, iconButton, toast, ytLogo } from './dom.js';
 import { link } from './rows.js';
 import { store } from '../core/store.js';
 import { listIds } from '../core/yt.js';
+import { account } from '../core/account.js';
+import { googleSignIn } from './connect.js';
 import { readLists, fromText, fromCsv } from '../core/lists.js';
 import { finder, toFind } from '../sources/finder.js';
 import { youtube, playlistId, cannotImport } from '../sources/youtube.js';
@@ -38,7 +40,18 @@ async function checkFree(tracks) {
   }));
   flush();
   const rest = pending.length - hits;
-  toast(!rest ? 'Todas suenan sin anuncios' : `${hits} de ${pending.length} están en las fuentes libres. ${youtube.ready ? 'El resto se busca en YouTube al ponerlas' : 'Para el resto hace falta tu clave de YouTube'}`);
+  toast(!rest ? 'Todas suenan sin anuncios' : `${hits} de ${pending.length} están en las fuentes libres. ${youtube.ready ? 'El resto se busca en YouTube al ponerlas' : 'El resto, al tocarlas, se traen de YouTube'}`);
+}
+
+/** Lista con casillas: [{ name, sub, on }]. `run` recibe las marcadas y el botón. */
+function pick(host, title, items, run) {
+  const boxes = items.map((l, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: l.on, value: i }), h('span', { class: 'grow' }, h('span', { class: 't1' }, l.name), l.sub ? h('span', { class: 't2' }, l.sub) : '')));
+  const chosen = () => boxes.map((b) => b.firstChild).filter((b) => b.checked).map((b) => items[b.value]);
+  const ok = h('button', { type: 'button', class: 'btn solid', onclick: () => { ok.disabled = true; run(chosen(), ok); } });
+  const all = h('button', { type: 'button', class: 'link', onclick: () => { const on = chosen().length < items.length; for (const b of boxes) b.firstChild.checked = on; count(); } });
+  const count = () => { const n = chosen().length; ok.textContent = !n ? 'Importar' : n === 1 ? 'Importar 1 lista' : `Importar ${n} listas`; ok.disabled = !n; all.textContent = n < items.length ? 'Marcar todas' : 'Quitar todas'; };
+  count();
+  host.replaceChildren(h('div', { class: 'pick', onchange: count }, h('div', { class: 'row-head' }, h('h3', null, title), all), boxes, h('div', { class: 'btns' }, ok)));
 }
 
 export function importer(shared = '') {
@@ -86,6 +99,31 @@ export function importer(shared = '') {
     } finally { go.disabled = false; }
   }
 
+  // ---------- Listas de tu cuenta ----------
+  const mineBox = h('div');
+  const limit = h('p', { class: 'note' }, 'Se leen hasta 200 vídeos por lista.');
+  function paintMine() {
+    limit.hidden = youtube.ready;
+    if (!account.can) return;
+    if (!account.on) return mineBox.replaceChildren(googleSignIn(paintMine), h('p', { class: 'or' }, 'o con un enlace'));
+    mineBox.replaceChildren(h('p', { class: 'note', role: 'status' }, 'Buscando tus listas…'));
+    youtube.mine().then((lists) => pick(mineBox, 'Tus listas de YouTube', lists.map((l) => ({ ...l, on: false, sub: l.count == null ? '' : l.count === 1 ? '1 vídeo' : `${l.count} vídeos` })), async (chosen, button) => {
+      const made = [];
+      for (const l of chosen) {
+        button.textContent = `Trayendo «${l.name}»…`;
+        try {
+          const { tracks } = await youtube.playlist(l.id, l.name);
+          const old = store.lists.find((x) => x.yt === l.id);
+          if (old) store.addAllToList(old.id, tracks);
+          made.push(old ?? store.createList(l.name, tracks, { yt: l.id }));
+        } catch (e) { toast(`${l.name}: ${e.message}`); }
+      }
+      if (gone || !made.length) return paintMine();
+      toast(made.length === 1 ? `«${made[0].name}» importada` : `${made.length} listas importadas`);
+      leaveTo(made.length === 1 ? link('lista', made[0].id) : '#/biblioteca');
+    })).catch((e) => mineBox.replaceChildren(h('p', { class: 'note bad' }, e.message, ' ', h('button', { type: 'button', class: 'link', onclick: paintMine }, 'Reintentar')), account.on ? '' : googleSignIn(paintMine)));
+  }
+
   // ---------- Archivo o texto ----------
   const choice = h('div');
   const picker = h('input', { type: 'file', accept: '.zip,.json,.csv,.txt,application/zip,application/json,text/csv,text/plain', multiple: true, hidden: true });
@@ -106,15 +144,8 @@ export function importer(shared = '') {
 
   function choose(lists) {
     if (lists.length === 1) return save(lists);
-    const boxes = lists.map((l, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, value: i }), h('span', { class: 'grow' }, h('span', { class: 't1' }, l.name), h('span', { class: 't2' }, songs(l.songs.length)))));
-    const chosen = () => boxes.map((b) => b.firstChild).filter((b) => b.checked).map((b) => lists[b.value]);
-    const ok = h('button', { type: 'button', class: 'btn solid', onclick: () => save(chosen()) });
-    const all = h('button', { type: 'button', class: 'link', onclick: () => { const on = chosen().length < lists.length; for (const b of boxes) b.firstChild.checked = on; count(); } });
-    const count = () => { const n = chosen().length; ok.textContent = n === 1 ? 'Importar 1 lista' : `Importar ${n} listas`; ok.disabled = !n; all.textContent = n < lists.length ? 'Marcar todas' : 'Quitar todas'; };
-    const box = h('div', { onchange: count }, h('div', { class: 'row-head' }, h('h2', null, '¿Cuáles quieres?'), all), boxes, h('div', { class: 'btns' }, ok));
-    count();
-    choice.replaceChildren(box);
-    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    pick(choice, '¿Cuáles quieres?', lists.map((l) => ({ ...l, on: true, sub: songs(l.songs.length) })), save);
+    choice.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   const name = h('input', { type: 'text', maxlength: 80, placeholder: 'Nombre de la lista', 'aria-label': 'Nombre de la lista' });
@@ -127,14 +158,16 @@ export function importer(shared = '') {
     toast(/spotify\.com/.test(area.value) ? 'Los enlaces de Spotify no llevan el nombre de las canciones. Escribe artista y título.' : 'Escribe una canción por línea.');
   } }, name, area, h('button', { class: 'btn' }, 'Importar texto'));
 
+  paintMine();
   const spotify = /spotify\./.test(shared);
   const el = h('div', { class: 'view settings' },
     h('header', { class: 'top' }, iconButton('back', 'Volver', () => history.back()), h('h1', null, 'Importar listas')),
     h('section', null, h('h2', { class: 'with-logo' }, ytLogo(), h('label', { for: 'yt-list' }, 'YouTube')),
+      mineBox,
       h('p', null, 'Pega el enlace de una lista tuya o de un amigo. Tiene que ser pública u oculta.'),
       h('form', { class: 'inline', onsubmit: (e) => { e.preventDefault(); fromYouTube(); } }, url, go),
       status, preview,
-      youtube.ready ? '' : h('p', { class: 'note' }, 'Sin tu clave de YouTube se leen hasta 200 vídeos por lista.')),
+      limit),
     h('section', { id: 'spotify' }, h('h2', null, 'Spotify'),
       spotify ? h('p', { class: 'note bad' }, 'Spotify no deja que otras apps lean sus listas desde un enlace. Se hace así:') : '',
       h('ol', null,

@@ -34,8 +34,8 @@ export const finder = {
     const hit = await this.free(want).catch(() => null);
     if (hit || !video) return hit;
     if (!youtube.ready) {
-      const e = new Error(`«${want.title}» no está en las fuentes libres. Para oírla en YouTube, pon tu clave en Ajustes.`);
-      e.needsKey = true;
+      const e = new Error(`«${want.title}» no está en las fuentes libres.`);
+      e.needsAccount = true;
       throw e;
     }
     const [first] = await youtube.search(queryOf(want), 5);

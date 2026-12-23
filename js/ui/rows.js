@@ -3,6 +3,7 @@ import { h, icon, iconButton, art, eq, clock, span, toast, sheet, askName, ytLog
 import { player } from '../core/player.js';
 import { store } from '../core/store.js';
 import { finder } from '../sources/finder.js';
+import { searchOutside } from './connect.js';
 import { youtube, videoId } from '../sources/youtube.js';
 
 const go = (hash) => { location.hash = hash; };
@@ -93,8 +94,7 @@ function chooseVersion(track) {
       if (!id) return toast('Ese no es un enlace de un vídeo de YouTube.');
       try { use(await youtube.fromLink(id)); } catch (err) { toast(err.message); }
     } }, input, h('button', { class: 'btn' }, 'Usar'));
-    const q = encodeURIComponent([want.artist, want.title].filter(Boolean).join(' '));
-    return h('div', { class: 'versions' }, box, paste, h('a', { class: 'link', href: `https://www.youtube.com/results?search_query=${q}`, target: '_blank', rel: 'noopener' }, 'Buscarla en YouTube'));
+    return h('div', { class: 'versions' }, box, paste, h('div', { class: 'btns' }, searchOutside(track)), h('p', { class: 'note' }, 'También puedes compartir el vídeo con Onda desde YouTube.'));
   }, { sub: want.artist });
 }
 

@@ -1,6 +1,7 @@
 // YouTube: búsqueda con su API oficial. El vídeo suena siempre en su propio reproductor.
 import { getJson } from '../core/net.js';
 import { store } from '../core/store.js';
+import { account } from '../core/account.js';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 const ID = /^[\w-]{11}$/;
@@ -41,22 +42,31 @@ const toTrack = (id, sn) => ({
   art: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, link: `https://www.youtube.com/watch?v=${id}`, ytAt: Date.now(),
 });
 
+/** Pregunta a la API con la cuenta de Google o, si no la hay, con la clave de Ajustes. */
+async function ask(path, params, opts = {}) {
+  if (!account.on) return getJson(`${API}/${path}?${new URLSearchParams({ ...params, key: store.settings.ytKey })}`, opts);
+  const url = `${API}/${path}?${new URLSearchParams(params)}`;
+  const as = async (renew) => getJson(url, { ...opts, headers: { Authorization: `Bearer ${await account.token(renew)}` } });
+  try { return await as(false); } catch (e) { if (e.status === 401) return as(true); throw e; }
+}
+
 function explain(err) {
+  if (!err.status && err.message && err.name === 'Error') return err; // ya viene explicado: es de la cuenta
   const reason = err.body?.error?.errors?.[0]?.reason ?? '';
   const text = err.body?.error?.message ?? '';
+  if (reason === 'accessNotConfigured') return new Error('Falta activar «YouTube Data API v3» en el proyecto de Google.');
   if (/quota|rateLimit/i.test(reason)) return new Error('Has gastado las búsquedas de YouTube de hoy. Se renuevan mañana.');
   if (/API key not valid/i.test(text) || reason === 'keyInvalid') return new Error('YouTube no acepta la clave. Revísala en Ajustes.');
-  if (err.status === 403) return new Error('La clave no tiene permiso para YouTube desde esta dirección. Revisa sus restricciones en Google Cloud.');
+  if (err.status === 403 && !account.on) return new Error('La clave no tiene permiso para YouTube desde esta dirección. Revisa sus restricciones en Google Cloud.');
   return new Error('YouTube no responde ahora mismo.');
 }
 
 export const youtube = {
-  get ready() { return !!store.settings.ytKey; },
+  get ready() { return account.on || !!store.settings.ytKey; },
 
   async search(q, limit = 15) {
-    const p = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', videoCategoryId: '10', maxResults: limit, q, key: store.settings.ytKey });
     try {
-      const data = await getJson(`${API}/search?${p}`);
+      const data = await ask('search', { part: 'snippet', type: 'video', videoEmbeddable: 'true', videoCategoryId: '10', maxResults: limit, q });
       return (data.items ?? []).filter((i) => ID.test(i.id?.videoId ?? '')).map((i) => toTrack(i.id.videoId, i.snippet));
     } catch (e) { throw explain(e); }
   },
@@ -74,26 +84,38 @@ export const youtube = {
   },
 
   /** Lista entera con la clave: sin límite de vídeos y con su nombre. */
-  async playlist(id) {
+  async playlist(id, name) {
     try {
-      const key = store.settings.ytKey;
-      const info = await getJson(`${API}/playlists?${new URLSearchParams({ part: 'snippet', id, key })}`, { fresh: true });
+      const info = name ? {} : await ask('playlists', { part: 'snippet', id }, { fresh: true });
       const tracks = [];
       let pageToken = '';
       do {
-        const p = new URLSearchParams({ part: 'snippet', playlistId: id, maxResults: 50, key, ...(pageToken && { pageToken }) });
-        const data = await getJson(`${API}/playlistItems?${p}`, { fresh: true });
+        const data = await ask('playlistItems', { part: 'snippet', playlistId: id, maxResults: 50, ...(pageToken && { pageToken }) }, { fresh: true });
         for (const { snippet: s } of data.items ?? []) {
           // Los vídeos borrados o privados vienen sin dueño.
           if (ID.test(s.resourceId?.videoId ?? '') && s.videoOwnerChannelTitle) tracks.push(toTrack(s.resourceId.videoId, { title: s.title, channelTitle: s.videoOwnerChannelTitle.replace(/ - Topic$/, '') }));
         }
         pageToken = data.nextPageToken ?? '';
       } while (pageToken && tracks.length < 2000);
-      return { name: plain(info.items?.[0]?.snippet?.title) || 'Lista de YouTube', tracks };
+      return { name: name || plain(info.items?.[0]?.snippet?.title) || 'Lista de YouTube', tracks };
     } catch (e) {
       if (e.status === 404) throw new Error(PRIVATE);
       throw explain(e);
     }
+  },
+
+  /** Las listas de tu cuenta, también las privadas, y los vídeos que te gustan. */
+  async mine() {
+    try {
+      const out = [{ id: 'LL', name: 'Vídeos que me gustan', count: null }];
+      let pageToken = '';
+      do {
+        const data = await ask('playlists', { part: 'snippet,contentDetails', mine: 'true', maxResults: 50, ...(pageToken && { pageToken }) }, { fresh: true });
+        for (const p of data.items ?? []) if (p.contentDetails?.itemCount) out.push({ id: p.id, name: plain(p.snippet.title), count: p.contentDetails.itemCount });
+        pageToken = data.nextPageToken ?? '';
+      } while (pageToken && out.length < 500);
+      return out;
+    } catch (e) { throw explain(e); }
   },
 
   /** Nombre de una lista sin clave. Falla si es privada. */
@@ -129,8 +151,7 @@ export const youtube = {
     const ids = [...old].slice(0, 200);
     const patches = new Map();
     for (let i = 0; i < ids.length; i += 50) {
-      const p = new URLSearchParams({ part: 'snippet', id: ids.slice(i, i + 50).join(','), key: store.settings.ytKey });
-      const data = await getJson(`${API}/videos?${p}`);
+      const data = await ask('videos', { part: 'snippet', id: ids.slice(i, i + 50).join(',') });
       for (const v of data.items ?? []) patches.set(`youtube:${v.id}`, toTrack(v.id, v.snippet));
     }
     if (patches.size) store.patchTracks(patches);

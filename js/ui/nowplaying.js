@@ -2,6 +2,7 @@
 import { h, icon, iconButton, art, clock, toast, sheet, sortable, swipe, ytLogo, SOURCE_NAME } from './dom.js';
 import { toggleFav, pickList, trackMenu, trackRow, markPlaying, link } from './rows.js';
 import { tintOf, ownTint } from './color.js';
+import { lockedSheet } from './connect.js';
 import { player } from '../core/player.js';
 import { store } from '../core/store.js';
 
@@ -214,6 +215,7 @@ export function startPlayerUi() {
   });
   player.on('queue', paintQueueState);
   player.on('error', (e) => toast(e.detail));
+  player.on('locked', (e) => lockedSheet(e.detail));
   player.on('end', () => toast('No hay más canciones en la cola'));
   store.on('change', (e) => e.detail === 'favs' && paintFav());
   paintTrack();

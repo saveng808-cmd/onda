@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
@@ -16,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -32,11 +34,25 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import com.google.android.gms.auth.api.identity.AuthorizationClient;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.ClearTokenRequest;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.CommonStatusCodes;
+import com.google.android.gms.common.api.Scope;
+import com.google.android.gms.tasks.Task;
+import com.google.android.gms.tasks.Tasks;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 
 /** Enseña la web de Onda y habla con ella por un canal privado. */
 public final class MainActivity extends Activity implements Playback.Remote {
@@ -46,6 +62,9 @@ public final class MainActivity extends Activity implements Playback.Remote {
     private static final String OFFLINE = "file:///android_asset/sin-conexion.html";
     private static final int PICK_FILES = 1;
     private static final int SAVE_FILE = 2;
+    private static final int SIGN_IN = 3;
+    /** Solo leer: las listas del usuario y buscar vídeos. */
+    private static final Scope YOUTUBE = new Scope("https://www.googleapis.com/auth/youtube.readonly");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout root;
@@ -57,6 +76,7 @@ public final class MainActivity extends Activity implements Playback.Remote {
     private int insetTop;
     private int insetBottom;
     private ValueCallback<Uri[]> picking;
+    private int signing;
     private String saving;
     /** Texto compartido desde otra app, hasta que la web esté lista para recibirlo. */
     private String shared;
@@ -166,6 +186,7 @@ public final class MainActivity extends Activity implements Playback.Remote {
         switch (m.optString("type")) {
             case "hello":
                 port = from;
+                sendCaps();
                 sendInsets();
                 sendShared();
                 break;
@@ -176,6 +197,9 @@ public final class MainActivity extends Activity implements Playback.Remote {
                 Playback.setState(m);
                 PlaybackService.sync(this);
                 keepScreenOn(Playback.video && Playback.playing);
+                break;
+            case "auth":
+                authorize(m.optInt("id"), m.optBoolean("ask"), m.optString("old"));
                 break;
             case "save":
                 save(m.optString("name", "onda.json"), m.optString("text"));
@@ -205,6 +229,70 @@ public final class MainActivity extends Activity implements Playback.Remote {
 
     private void post(JSONObject m) {
         if (port != null) port.postMessage(new WebMessage(m.toString()));
+    }
+
+    // ---------- Cuenta de Google ----------
+
+    /** Qué puede hacer esta app: si hay cuentas de Google en el móvil y qué versión es. */
+    private void sendCaps() {
+        boolean ok = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS;
+        try {
+            post(new JSONObject().put("cmd", "caps").put("google", ok).put("version", BuildConfig.VERSION_CODE));
+        } catch (JSONException e) {
+            // no puede pasar con un sí o no
+        }
+    }
+
+    /**
+     * Pide permiso para leer YouTube. Con `ask` puede enseñar la elección de cuenta; sin él solo
+     * renueva en silencio. `old` es un permiso caducado que hay que olvidar antes.
+     */
+    private void authorize(int id, boolean ask, String old) {
+        AuthorizationClient google = Identity.getAuthorizationClient(this);
+        AuthorizationRequest request = AuthorizationRequest.builder().setRequestedScopes(Collections.singletonList(YOUTUBE)).build();
+        Task<Void> before = old.isEmpty() ? Tasks.forResult(null) : google.clearToken(ClearTokenRequest.builder().setToken(old).build());
+        before.continueWithTask(done -> google.authorize(request))
+                .addOnSuccessListener(result -> {
+                    if (!result.hasResolution()) {
+                        answer(id, result.getAccessToken(), "");
+                    } else if (!ask || result.getPendingIntent() == null) {
+                        answer(id, null, "login");
+                    } else {
+                        signing = id;
+                        try {
+                            startIntentSenderForResult(result.getPendingIntent().getIntentSender(), SIGN_IN, null, 0, 0, 0);
+                        } catch (IntentSender.SendIntentException e) {
+                            answer(id, null, "error");
+                        }
+                    }
+                })
+                .addOnFailureListener(e -> answer(id, null, reason(e)));
+    }
+
+    private void signedIn(Intent data) {
+        try {
+            AuthorizationResult result = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data);
+            answer(signing, result.getAccessToken(), "");
+        } catch (ApiException e) {
+            answer(signing, null, reason(e));
+        }
+    }
+
+    private static String reason(Exception e) {
+        Log.w("Onda", "Google no da permiso", e);
+        int code = e instanceof ApiException ? ((ApiException) e).getStatusCode() : 0;
+        if (code == CommonStatusCodes.CANCELED) return "cancel";
+        if (code == CommonStatusCodes.NETWORK_ERROR) return "network";
+        if (code == CommonStatusCodes.DEVELOPER_ERROR) return "unregistered";
+        return "error " + code;
+    }
+
+    private void answer(int id, String token, String error) {
+        try {
+            post(new JSONObject().put("cmd", "auth").put("id", id).put("token", token).put("error", error));
+        } catch (JSONException e) {
+            // no puede pasar con textos
+        }
     }
 
     // ---------- Pantalla ----------
@@ -293,6 +381,9 @@ public final class MainActivity extends Activity implements Playback.Remote {
             }
             picking.onReceiveValue(files);
             picking = null;
+        } else if (request == SIGN_IN) {
+            if (result == RESULT_OK && data != null) signedIn(data);
+            else answer(signing, null, "cancel");
         } else if (request == SAVE_FILE) {
             if (result == RESULT_OK && data != null && data.getData() != null && saving != null) {
                 try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
@@ -315,7 +406,7 @@ public final class MainActivity extends Activity implements Playback.Remote {
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
             if (!request.isForMainFrame()) return false; // el reproductor de YouTube
-            if (HOST.equals(url.getHost()) && "https".equals(url.getScheme()) && String.valueOf(url.getPath()).startsWith("/onda/")) return false;
+            if (HOST.equals(url.getHost()) && "https".equals(url.getScheme()) && "/onda/".equals(url.getPath())) return false;
             // Lo demás se abre fuera, en el navegador o en su app.
             if ("https".equals(url.getScheme()) || "http".equals(url.getScheme())) {
                 try {
