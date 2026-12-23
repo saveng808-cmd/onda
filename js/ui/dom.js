@@ -153,9 +153,9 @@ export function sheet(title, build, { item, sub } = {}) {
   return d;
 }
 
-export function askName(title, value, done) {
+export function askName(title, value, done, hint = 'Nombre de la lista') {
   sheet(title, (close) => {
-    const input = h('input', { type: 'text', value, maxlength: 80, required: true, 'aria-label': 'Nombre', autofocus: true, placeholder: 'Nombre de la lista' });
+    const input = h('input', { type: 'text', value, maxlength: 80, required: true, 'aria-label': 'Nombre', autofocus: true, placeholder: hint });
     return h('form', { class: 'ask', onsubmit: (e) => { e.preventDefault(); if (!input.value.trim()) return; close(); done(input.value); } }, input, h('button', { class: 'btn solid' }, 'Guardar'));
   });
 }

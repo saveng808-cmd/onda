@@ -12,6 +12,12 @@ const FIXED = {
   historial: { title: 'Escuchado hace poco', cover: { iconName: 'clock', h: 208 } },
 };
 
+/** Cara de un perfil: la que se vio al abrirlo o, si no, la de su primer vídeo. */
+export const faceOf = (a) => {
+  const seen = store.recents.find((p) => p.key === `perfil/${a.id}`);
+  return { art: seen?.art ?? (a.videos[0] ? `https://i.ytimg.com/vi/${a.videos[0][0]}/mqdefault.jpg` : undefined), art2: seen?.art2 };
+};
+
 /** Todo lo que hace falta para pintar un sitio, o null si ya no existe. */
 export function resolve(p) {
   const [name, ...rest] = p.key.split('/');
@@ -20,6 +26,10 @@ export function resolve(p) {
   if (name === 'lista') {
     const l = store.list(id);
     return l && { key: p.key, href: link('lista', id), item: { ...(l.tracks[0] ?? {}), title: l.name }, title: l.name, label: 'Lista', artist: '', at: p.at };
+  }
+  if (name === 'perfil') {
+    const a = store.profile(id);
+    return a && { key: p.key, href: link('perfil', id), item: { ...faceOf(a), title: a.name }, title: a.name, label: 'Artista', artist: '', round: true, at: p.at };
   }
   if (name === 'genero') { const g = findGenre(id); return { key: p.key, href: link('genero', id), item: g, title: g.title, label: 'Género', artist: '', at: p.at }; }
   const title = p.title || 'Sin título';

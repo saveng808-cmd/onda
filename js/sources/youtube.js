@@ -78,7 +78,7 @@ export const youtube = {
       const d = await getJson(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watch)}`);
       return toTrack(id, { title: d.title, channelTitle: d.author_name });
     } catch (e) {
-      if (e.status) throw new Error('Ese vídeo es privado, no existe o no deja verse fuera de YouTube.');
+      if (e.status) throw Object.assign(new Error('Ese vídeo es privado, no existe o no deja verse fuera de YouTube.'), { gone: e.status < 500 && e.status !== 429 });
       throw new Error('YouTube no responde ahora mismo.');
     }
   },
@@ -126,16 +126,21 @@ export const youtube = {
     } catch (e) { throw new Error(e.status ? PRIVATE : 'YouTube no responde ahora mismo.'); }
   },
 
-  /** Títulos de una tanda de vídeos sin clave. `step(hechos)` va avisando. */
+  /** Lista con los vídeos de un canal: primero los más vistos y, si no la hay, todos. */
+  channelLists: (channel) => [`UULP${channel.slice(2)}`, `UU${channel.slice(2)}`],
+  fromSaved: ([id, title, channel], at) => ({ ...toTrack(id, { title: '', channelTitle: '' }), title, artist: channel, ytAt: at }),
+
+  /** Títulos de una tanda de vídeos sin clave. `step(hechos, sinRespuesta)` va avisando. */
   async titles(ids, step) {
     const out = new Array(ids.length);
     let next = 0;
     let done = 0;
+    let mute = 0;
     await Promise.all(Array.from({ length: 6 }, async () => {
       while (next < ids.length) {
         const i = next++;
-        out[i] = await this.fromLink(ids[i]).catch(() => null); // privado, borrado o que no deja verse fuera
-        step(++done);
+        out[i] = await this.fromLink(ids[i]).catch((e) => { if (!e.gone) mute++; return null; }); // privado, borrado o que no deja verse fuera
+        step(++done, mute);
       }
     }));
     return out.filter(Boolean).map((t) => ({ ...t, artist: t.artist.replace(/ - Topic$/, '') }));

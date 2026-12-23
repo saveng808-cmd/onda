@@ -1,6 +1,7 @@
 // Conectar YouTube: entrar con Google o traer el vídeo compartiéndolo, sin cuenta ni claves.
 import { h, icon, toast, sheet, ytLogo } from './dom.js';
 import { account } from '../core/account.js';
+import { native } from '../core/native.js';
 import { player } from '../core/player.js';
 import { finder, queryOf } from '../sources/finder.js';
 import { youtube, videoId } from '../sources/youtube.js';
@@ -33,32 +34,65 @@ export function googleSignIn(done) {
 const WAIT = 'onda.esperando';
 const searchUrl = (want) => `https://www.youtube.com/results?search_query=${encodeURIComponent(queryOf(want))}`;
 
-/** Abre YouTube con la búsqueda hecha y recuerda para qué canción es el vídeo que se comparta. */
-export function searchOutside(track) {
+function remember(track) {
   const want = track.want ?? track;
-  return h('a', { class: 'btn', href: searchUrl(want), target: '_blank', rel: 'noopener', onclick: () => {
-    try { localStorage.setItem(WAIT, JSON.stringify({ id: track.id, title: want.title, artist: want.artist, dur: want.dur || 0, at: Date.now() })); } catch { /* sin espacio */ }
-  } }, ytLogo(), 'Buscarla en YouTube');
+  try { localStorage.setItem(WAIT, JSON.stringify({ id: track.id, title: want.title, artist: want.artist, dur: want.dur || 0, at: Date.now() })); } catch { /* sin espacio */ }
+}
+function waiting() {
+  try { const w = JSON.parse(localStorage.getItem(WAIT)); return w && Date.now() - w.at < 15 * 60 * 1000 ? w : null; } catch { return null; }
+}
+
+/** Abre YouTube con la búsqueda hecha y recuerda para qué canción es el vídeo que se elija. */
+export function searchOutside(track) {
+  if (native.youtube) return h('button', { type: 'button', class: 'btn', onclick: () => searchInside(queryOf(track.want ?? track), track) }, ytLogo(), 'Buscarla en YouTube');
+  return h('a', { class: 'btn', href: searchUrl(track.want ?? track), target: '_blank', rel: 'noopener', onclick: () => remember(track) }, ytLogo(), 'Buscarla en YouTube');
+}
+
+/** Los resultados de YouTube dentro de la app: se toca un vídeo y suena. Con `track`, es el vídeo de esa canción. */
+export function searchInside(q, track) {
+  if (track) remember(track); else localStorage.removeItem(WAIT);
+  native.searchYoutube(q, track ? `Elige el vídeo de «${(track.want ?? track).title}»` : 'Toca un vídeo y sonará en Onda');
+  native.onVideo = async (id) => {
+    for (const d of document.querySelectorAll('dialog[open]')) d.close();
+    try {
+      const video = await youtube.fromLink(id);
+      if (track) give(waiting() ?? track, video);
+      else player.playFrom([video], 0, { key: `buscar/${q}`, name: `«${q}»` });
+    } catch (e) { toast(e.message, { label: 'Elegir otro', run: () => searchInside(q, track) }); }
+  };
+}
+
+/** YouTube Music dentro de la app: al abrir un artista, `done` recibe su canal. */
+export function searchChannel(name, done) {
+  native.onChannel = done;
+  native.searchYoutube(name, `Abre el perfil de ${name}`, 'channel');
+}
+
+/** Pone el vídeo a la canción que lo esperaba. */
+function give(wait, video) {
+  localStorage.removeItem(WAIT);
+  const { title, artist, dur } = wait.want ?? wait;
+  player.replace(wait.id, { ...video, want: { title, artist, dur } }, { play: true });
+  toast(`Listo: «${title}» ya tiene vídeo`);
 }
 
 /** Si el enlace compartido es el vídeo de una canción que se estaba buscando, la pone. */
 export async function takeShared(text) {
   const id = videoId(String(text).match(/https?:\/\/\S+/)?.[0] ?? '');
-  let wait = null;
-  try { wait = JSON.parse(localStorage.getItem(WAIT)); } catch { /* nada */ }
-  if (!id || !wait || Date.now() - wait.at > 15 * 60 * 1000) return false;
+  const wait = waiting();
+  if (!id || !wait) return false;
   localStorage.removeItem(WAIT);
   try {
     const video = await youtube.fromLink(id);
     for (const d of document.querySelectorAll('dialog[open]')) d.close();
-    player.replace(wait.id, { ...video, want: { title: wait.title, artist: wait.artist, dur: wait.dur } }, { play: true });
-    toast(`Listo: «${wait.title}» ya tiene vídeo`);
+    give(wait, video);
   } catch (e) { toast(e.message); }
   return true;
 }
 
 /** Al tocar una canción que solo puede estar en YouTube y aún no hay cuenta. */
 export function lockedSheet(track) {
+  if (native.youtube) return searchInside(queryOf(track.want ?? track), track);
   sheet(track.title, (close) => h('div', { class: 'locked' },
     h('p', null, 'No está en las fuentes libres, pero puedes traerla de YouTube.'),
     account.can ? googleSignIn(() => { close(); player.play(); }) : '',

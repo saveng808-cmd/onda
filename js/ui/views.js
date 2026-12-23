@@ -7,9 +7,11 @@ import { player } from '../core/player.js';
 import { store } from '../core/store.js';
 import { native } from '../core/native.js';
 import { account } from '../core/account.js';
-import { googleSignIn } from './connect.js';
+import { googleSignIn, searchInside } from './connect.js';
 import { appCard, updateCard } from './update.js';
-import { LIKED, resolve, placeArt, savePlace } from './places.js';
+import { newProfile, artistLink } from './profile.js';
+import { readLink, isArtist } from '../core/links.js';
+import { LIKED, resolve, placeArt, savePlace, faceOf } from './places.js';
 import { ad } from './ad.js';
 import { yt } from '../core/yt.js';
 import { audius } from '../sources/audius.js';
@@ -19,10 +21,10 @@ import { local } from '../sources/local.js';
 import { youtube, videoId, playlistId } from '../sources/youtube.js';
 
 const count = (n, one, many) => `${n.toLocaleString('es')} ${n === 1 ? one : many}`;
-const songs = (n) => count(n, 'canción', 'canciones');
+export const songs = (n) => count(n, 'canción', 'canciones');
 const total = (tracks) => { const s = tracks.reduce((a, t) => a + t.dur, 0); return s ? span(s) : ''; };
 const countryName = (code) => { try { return new Intl.DisplayNames('es', { type: 'region' }).of(code); } catch { return code; } };
-const empty = (title, text) => h('p', { class: 'empty' }, h('b', null, title), text);
+export const empty = (title, text) => h('p', { class: 'empty' }, h('b', null, title), text);
 const skeleton = (n, cls = '') => h('div', { class: `wait ${cls}`, role: 'status', 'aria-label': 'Cargando' }, Array.from({ length: n }, () => h('i')));
 
 /** Carga algo y lo pinta en `box`, con su espera y su error con reintento. */
@@ -137,8 +139,13 @@ export function home() {
 const FILTERS = [['todo', 'Todo'], ['canciones', 'Canciones'], ['discos', 'Discos y conciertos'], ['radios', 'Radios'], ['youtube', 'YouTube']];
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
+/** La app enseña los resultados de YouTube sin salir de Onda. */
+const inside = () => native.youtube && !youtube.ready;
+const youtubeCard = (q) => h('section', { class: 'yt-card' }, h('button', { type: 'button', class: 'get-app', onclick: () => searchInside(q) },
+  ytLogo(), h('span', { class: 'grow' }, h('b', null, `Buscar «${q}» en YouTube`), h('span', { class: 't2' }, 'Toca un vídeo y suena aquí')), icon('search')));
+
 const outside = (q) => h('section', null, h('h2', null, 'Buscar fuera de Onda'),
-  h('div', { class: 'btns' }, [['YouTube', 'https://www.youtube.com/results?search_query='], ['Spotify', 'https://open.spotify.com/search/'], ['SoundCloud', 'https://soundcloud.com/search?q=']]
+  h('div', { class: 'btns' }, [...(inside() ? [] : [['YouTube', 'https://www.youtube.com/results?search_query=']]), ['Spotify', 'https://open.spotify.com/search/'], ['SoundCloud', 'https://soundcloud.com/search?q=']]
     .map(([name, base]) => h('a', { class: 'btn', href: base + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, name, icon('out')))),
   h('p', { class: 'note' }, 'Se abren en su propia app, con sus reglas y sus anuncios.'));
 
@@ -148,7 +155,7 @@ export function search(initial = '') {
   let run = 0;
   let typing;
   const input = h('input', { type: 'search', placeholder: '¿Qué quieres escuchar?', 'aria-label': 'Buscar', enterkeyhint: 'search', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
-  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar', hidden: true }, FILTERS.map(([id, label]) => h('button', { type: 'button', 'aria-pressed': id === filter, 'data-f': id, onclick: () => { filter = id; for (const c of chips.children) c.setAttribute('aria-pressed', c.dataset.f === id); go(); } }, label)));
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar', hidden: true }, FILTERS.map(([id, label]) => h('button', { type: 'button', 'aria-pressed': id === filter, 'data-f': id, onclick: () => { filter = id; for (const c of chips.children) c.setAttribute('aria-pressed', c.dataset.f === id); go(); if (id === 'youtube' && inside()) searchInside(query); } }, label)));
   const title = h('h1', null, 'Buscar');
   const results = h('div');
 
@@ -175,7 +182,7 @@ export function search(initial = '') {
     const el = h('section', null, h('h2', { class: 'with-logo' }, ytLogo(), 'YouTube'), box);
     const ask = () => fill(box, friendly(() => youtube.search(q)), (t) => (t.length ? trackList(t) : h('p', { class: 'note' }, 'YouTube no encuentra nada.')));
     if (!youtube.ready) {
-      box.append(account.can ? googleSignIn(go) : h('p', { class: 'note' }, 'Búscalo en YouTube y pega aquí el enlace del vídeo.'));
+      box.append(account.can ? googleSignIn(go) : native.version ? appCard('Busca en YouTube sin salir de Onda', 'Instala la versión nueva') : h('p', { class: 'note' }, 'Búscalo en YouTube y pega aquí el enlace del vídeo.'));
       return el;
     }
     yt.preload();
@@ -193,9 +200,10 @@ export function search(initial = '') {
 
   /** El resultado que más se parece a lo escrito, en grande. */
   function topResult(q, tracks, artists) {
-    const same = artists.find((a) => fold(a.name) === fold(q));
+    const own = store.profiles.find((p) => fold(p.name) === fold(q)) ?? (q.length > 3 && store.profiles.find((p) => fold(p.name).startsWith(fold(q))));
+    const same = own ? { ...faceOf(own), name: own.name } : artists.find((a) => fold(a.name) === fold(q));
     const t = tracks[0];
-    if (same) return h('div', { class: 'topres' }, h('div', { class: 'grow' }, h('a', { href: link('artista', same.ref) }, art(same, 'round'), h('span', { class: 'grow' }, h('span', { class: 't1' }, same.name), h('span', { class: 't2' }, 'Artista')))));
+    if (same) return h('div', { class: 'topres' }, h('div', { class: 'grow' }, h('a', { href: own ? link('perfil', own.id) : link('artista', same.ref) }, art(same, 'round'), h('span', { class: 'grow' }, h('span', { class: 't1' }, same.name), h('span', { class: 't2' }, 'Artista')))));
     if (!t) return '';
     const play = () => player.playFrom(tracks, 0, { key: `buscar/${q}`, name: `«${q}»` });
     return h('div', { class: 'topres' }, h('div', { class: 'grow' }, h('button', { type: 'button', onclick: play, 'data-tid': t.id }, art(t), h('span', { class: 'grow' }, h('span', { class: 't1' }, t.title), h('span', { class: 't2' }, `Canción · ${t.artist}`)))),
@@ -207,6 +215,8 @@ export function search(initial = '') {
     if (!q) return;
     const mine = ++run;
     title.hidden = true;
+    const page = readLink(q);
+    if (isArtist(page)) { chips.hidden = true; return results.replaceChildren(artistLink(page)); }
     const vid = videoId(q);
     const list = playlistId(q) || /^https:\/\/([\w-]+\.)*spotify\.(com|link)\//.test(q);
     chips.hidden = !!(vid || list);
@@ -232,7 +242,13 @@ export function search(initial = '') {
         const artists = audius.searchArtists(q).catch(() => []);
         Promise.all([tracks.catch(() => []), artists]).then(([t, a]) => { if (mine === run) { top.replaceChildren(topResult(q, t, a)); markPlaying(top); } });
         const people = h('div');
-        artists.then((a) => { if (mine === run && a.length) people.replaceChildren(h('section', null, h('h2', null, 'Artistas'), shelf(a))); });
+        artists.then((a) => {
+          if (mine !== run) return;
+          const yours = store.profiles.filter((p) => fold(p.name).includes(fold(q))).map((p) => ({ kind: 'perfil', ref: p.id, name: p.name, ...faceOf(p) }));
+          const rest = a.filter((x) => !store.profileOf(x.ref));
+          people.replaceChildren(h('section', null, h('h2', null, 'Artistas'), yours.length + rest.length ? shelf([...yours, ...rest]) : '',
+            yours.length ? '' : h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn', onclick: () => newProfile(q) }, icon('person'), `Crear el perfil de «${q}»`))));
+        });
         const g = group('Canciones', () => tracks, (t) => (t.length ? h('ul', { class: 'tracks' }, t.slice(0, 5).map((x, index) => trackRow(x, { list: t, index, from }))) : none('canciones libres')));
         out.push(mineBox, g.el, people);
         counts.push(g.done.then((t) => t?.length ?? 0));
@@ -246,7 +262,8 @@ export function search(initial = '') {
       }, (d) => (d.length ? shelf(d, all ? '' : 'grid') : none('discos')), { wait: 4, waitCls: 'shelf' }).el);
     }
     if (all || filter === 'radios') out.push(group('Radios', () => radio.search(q, all ? 4 : 40), (r) => (r.length ? trackList(r) : none('emisoras')), { wait: 3 }).el);
-    if (all || filter === 'youtube') out.push(youtubeGroup(q, Promise.all(counts).then((n) => n.reduce((x, y) => x + y, 0)), mine));
+    if (inside() && (all || filter === 'youtube')) out.unshift(youtubeCard(q));
+    else if (all || filter === 'youtube') out.push(youtubeGroup(q, Promise.all(counts).then((n) => n.reduce((x, y) => x + y, 0)), mine));
     out.push(outside(q));
     results.replaceChildren(...out);
   }
@@ -275,10 +292,11 @@ export function search(initial = '') {
 // ---------- Páginas con portada: discos, artistas, géneros, listas ----------
 /**
  * `load` trae los datos y `describe` dice cómo se enseñan:
- * { title, item, tracks, lines, label, actions, menu, photo, bare, empty, extra, grip, foot, onMove }
+ * { title, item, tracks, lines, label, actions, links, groups, menu, photo, bare, empty, extra, grip, foot, onMove }
+ * `groups` reparte `tracks` en apartados: [{ title, note, tracks }]. Suenan todos seguidos.
  * `menu` son las opciones de los tres puntos: [{ icon, label, run } o { icon, label, href }].
  */
-function page(key, load, describe, { wait = 8 } = {}) {
+export function page(key, load, describe, { wait = 8 } = {}) {
   const name = h('span', { class: 'name' });
   let options = [];
   const more = iconButton('more', 'Más opciones', () => sheet(name.textContent, (close) => h('ul', { class: 'menu' }, options.map((o) => h('li', null, o.href
@@ -299,12 +317,13 @@ function page(key, load, describe, { wait = 8 } = {}) {
     document.title = `${x.title} · Onda`;
     el.style.setProperty('--tint', x.item.cover?.h != null ? tone(x.item.cover.h, 0.5) : ownTint(x.item));
     if (!x.item.cover) tintOf(x.item).then((c) => el.style.setProperty('--tint', c));
-    const heading = h('h1', null, x.title);
+    // La palabra más larga decide el tamaño: así no se parte.
+    const heading = h('h1', { vars: { '--w': Math.max(...x.title.split(/\s+/).map((w) => w.length)) } }, x.title);
     // La barra de arriba se rellena cuando el título sale de la pantalla.
     watcher?.disconnect();
     watcher = new IntersectionObserver(([e]) => bar.classList.toggle('solid', !e.isIntersecting && e.boundingClientRect.top < 80), { rootMargin: '-64px 0px 0px' });
     watcher.observe(heading);
-    const ul = x.tracks.length ? trackList(x.tracks, { from, extra: x.extra, grip: x.grip, source: x.source, bare: x.bare }) : null;
+    const ul = x.tracks.length && !x.groups?.length ? trackList(x.tracks, { from, extra: x.extra, grip: x.grip, source: x.source, bare: x.bare }) : null;
     if (ul && x.grip) sortable(ul, x.onMove);
     return [
       x.photo ? h('div', { class: 'photo' }, art(x.item, '', { large: true }), heading) : h('div', { class: 'hero' }, art(x.item, '', { large: true })),
@@ -312,23 +331,41 @@ function page(key, load, describe, { wait = 8 } = {}) {
       h('div', { class: 'meta' }, x.lines.filter(Boolean).map((l) => (typeof l === 'string' ? h('span', null, l) : l))),
       h('div', { class: 'actions' }, x.save ? savePlace(place) : '', x.actions ?? '', x.save ? iconButton('share', 'Compartir', () => share(x.title, location.href)) : '', x.tracks.length > 1 ? iconButton('shuffle', 'Reproducir en aleatorio', () => player.playShuffled(x.tracks, from), { class: 'shuffle' }) : ''),
       x.tracks.length ? playButton(x.tracks, from) : '',
-      ul ?? x.empty,
+      x.links ?? '',
+      x.groups?.length ? grouped(x.groups, x.tracks, from) : ul ?? x.empty,
       x.foot ? h('section', null, h('h2', null, 'Sobre el artista'), h('p', { class: 'note' }, x.foot)) : '',
-    ];
+    ].flat();
   }
   el.reload = (quiet) => {
-    if (quiet) { body.replaceChildren(...render(load()).filter(Boolean)); markPlaying(body); } else fill(body, load, render, { wait });
+    if (quiet) {
+      const paint = (d) => { body.replaceChildren(...render(d).filter(Boolean)); markPlaying(body); };
+      const data = load();
+      if (data instanceof Promise) data.then(paint, () => {}); else paint(data);
+    } else fill(body, load, render, { wait });
   };
   el.reload(false);
   return el;
 }
 
-const saveAsList = (title, tracks) => tracks.length > 0 && { icon: 'plus', label: 'Guardar como lista', run: () => { store.createList(title, tracks); toast('Guardada en tus listas'); } };
-const queueAll = (tracks) => tracks.length > 0 && { icon: 'queue', label: 'Añadir a la cola', run: () => { player.addLast(...tracks); toast('Añadido a la cola'); } };
-const openIn = (url, where) => url && { icon: 'out', label: `Abrir en ${where}`, href: url };
+/** Cada apartado enseña las primeras; el resto, al pedirlas. */
+function grouped(groups, all, from, first = 10) {
+  let start = 0;
+  return groups.map((g) => {
+    const at = start;
+    start += g.tracks.length;
+    const rows = (n) => trackList(g.tracks.slice(0, n), { from, all, start: at });
+    const box = h('div', null, rows(first));
+    const more = g.tracks.length > first && h('button', { type: 'button', class: 'btn see-all', onclick: () => { box.replaceChildren(rows(Infinity)); markPlaying(box); more.remove(); } }, `Ver las ${g.tracks.length}`);
+    return h('section', null, g.title, g.note ? h('p', { class: 'note' }, g.note) : '', box, more);
+  });
+}
+
+export const saveAsList = (title, tracks) => tracks.length > 0 && { icon: 'plus', label: 'Guardar como lista', run: () => { store.createList(title, tracks); toast('Guardada en tus listas'); } };
+export const queueAll = (tracks) => tracks.length > 0 && { icon: 'queue', label: 'Añadir a la cola', run: () => { player.addLast(...tracks); toast('Añadido a la cola'); } };
+export const openIn = (url, where) => url && { icon: 'out', label: `Abrir en ${where}`, href: url };
 /** El autor, con su foto pequeña, como enlace a su página si la tiene. */
 const byline = (d) => d.artist && h(d.artistRef ? 'a' : 'span', { class: 'by', href: d.artistRef ? link('artista', d.artistRef) : null }, art({ name: d.artist, art: d.tracks[0]?.artistArt }, 'round'), d.artist);
-const facts = (...parts) => parts.filter(Boolean).join(' • ');
+export const facts = (...parts) => parts.filter(Boolean).join(' • ');
 
 export const disc = (id) => page(`disco/${id}`, () => archive.item(id), (d) => ({
   title: d.title, item: d, tracks: d.tracks, label: d.concert ? 'Concierto' : 'Álbum', save: true, bare: true,
@@ -342,13 +379,6 @@ export const album = (id) => page(`album/${id}`, () => audius.album(id), (d) => 
   lines: [byline(d), facts(d.note, songs(d.tracks.length), total(d.tracks))],
   menu: [queueAll(d.tracks), saveAsList(d.title, d.tracks), openIn(d.link, 'Audius')],
   empty: empty('Nada que escuchar', 'Ninguna de estas canciones se puede oír gratis.'),
-}));
-
-export const artist = (id) => page(`artista/${id}`, () => audius.artist(id), (d) => ({
-  title: d.name, item: d, tracks: d.tracks, photo: !!d.art, foot: d.bio, label: 'Artista', save: true,
-  lines: [`${songs(d.tracks.length)} en Audius`],
-  menu: [queueAll(d.tracks), saveAsList(d.name, d.tracks), openIn(d.link, 'Audius')],
-  empty: empty('Nada que escuchar', 'Ninguna de sus canciones se puede oír gratis.'),
 }));
 
 export const genre = (id = '') => {
@@ -497,7 +527,8 @@ export function settings() {
     h('section', null, h('h2', null, 'De dónde sale la música'), h('ul', null,
       h('li', null, out('https://audius.co', 'Audius'), ': canciones publicadas por sus artistas.'),
       h('li', null, out('https://archive.org/details/etree', 'Internet Archive'), ': conciertos con permiso de los grupos y discos de sellos de internet.'),
-      h('li', null, out('https://www.radio-browser.info', 'Radio Browser'), ': directorio abierto de emisoras.'))));
+      h('li', null, out('https://www.radio-browser.info', 'Radio Browser'), ': directorio abierto de emisoras.'),
+      h('li', null, out('https://www.wikidata.org', 'Wikidata'), ' y ', out('https://musicbrainz.org', 'MusicBrainz'), ': los enlaces de cada artista.'))));
 }
 
 /** En la app se entra con Google. En la web queda la clave, para quien la quiera. */

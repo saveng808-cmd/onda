@@ -13,6 +13,12 @@ export const native = {
   google: false,
   /** Número de esta app Android; 0 en un navegador. */
   version: 0,
+  /** ¿Puede enseñar los resultados de YouTube dentro de la app? Desde la versión de diciembre. */
+  youtube: false,
+  searchYoutube: (q, hint, kind = 'video') => send({ type: 'youtube', q, hint, kind }),
+  /** connect.js dice qué hacer con el vídeo elegido ahí. */
+  onVideo() {},
+  onChannel() {},
   /** main.js dice qué hacer con un enlace compartido. */
   onShare() {},
   /** Permiso de Google para leer YouTube. Con `ask` puede salir la elección de cuenta. */
@@ -33,9 +39,11 @@ const ACTIONS = {
   next: () => player.next(),
   prev: () => player.prev(),
   seek: (m) => player.seek(m.time),
-  caps: (m) => { native.google = m.google === true; native.version = Number(m.version) || 0; dispatchEvent(new Event('onda-app')); },
+  caps: (m) => { native.google = m.google === true; native.youtube = m.youtube === true; native.version = Number(m.version) || 0; dispatchEvent(new Event('onda-app')); },
   auth: (m) => { answers.get(m.id)?.(m); answers.delete(m.id); },
   share: (m) => native.onShare(m.text),
+  video: (m) => native.onVideo(m.id),
+  channel: (m) => native.onChannel(m.id),
   /** Alto en píxeles de la barra de estado y la de navegación. */
   insets(m) {
     document.documentElement.style.setProperty('--safe-t', `${m.top}px`);

@@ -90,6 +90,8 @@ export async function listIds(host, list) {
       width: '100%', height: '100%',
       playerVars: { listType: 'playlist', list, playsinline: 1, rel: 0, origin: location.origin },
       events: {
+        // Si la lista no existe o no se puede ver, lo dice enseguida.
+        onError: () => { if (!p.getPlaylist?.()?.length) { clearInterval(timer); clearTimeout(stop); no(new Error('YouTube no enseña esa lista.')); } },
         onReady: () => {
           timer = setInterval(() => {
             const ids = p.getPlaylist?.();

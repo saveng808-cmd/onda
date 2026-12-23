@@ -1,5 +1,6 @@
 import { h, icon, toast } from './ui/dom.js';
-import { home, search, disc, album, artist, genre, favorites, stations, recent, mp3, list, settings } from './ui/views.js';
+import { home, search, disc, album, genre, favorites, stations, recent, mp3, list, settings } from './ui/views.js';
+import { artist, profile } from './ui/profile.js';
 import { importer, sharedRoute } from './ui/importer.js';
 import { library, createSheet } from './ui/library.js';
 import { takeShared } from './ui/connect.js';
@@ -20,6 +21,7 @@ const ROUTES = {
   disco: { make: disc, keep: true },
   album: { make: album, keep: true },
   artista: { make: artist, keep: true },
+  perfil: { make: profile },
   genero: { make: genre, keep: true },
   biblioteca: { tab: 'biblioteca', title: 'Tu biblioteca · Onda', make: library },
   favoritas: { tab: 'biblioteca', make: favorites },

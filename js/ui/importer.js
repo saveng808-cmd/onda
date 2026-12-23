@@ -6,6 +6,7 @@ import { listIds } from '../core/yt.js';
 import { account } from '../core/account.js';
 import { googleSignIn } from './connect.js';
 import { readLists, fromText, fromCsv } from '../core/lists.js';
+import { readLink, isArtist } from '../core/links.js';
 import { finder, toFind } from '../sources/finder.js';
 import { youtube, playlistId, cannotImport } from '../sources/youtube.js';
 
@@ -17,6 +18,7 @@ const leaveTo = (hash) => location.replace(hash);
 /** Lo que se comparte con Onda desde otra app: devuelve la pantalla que toca. */
 export function sharedRoute(text) {
   const url = String(text).match(/https?:\/\/\S+/)?.[0] ?? '';
+  if (isArtist(readLink(url))) return link('buscar', url);
   if (playlistId(url) || /^https:\/\/([\w-]+\.)*spotify\.(com|link)\//.test(url)) return link('importar', url);
   return url ? link('buscar', url) : null;
 }

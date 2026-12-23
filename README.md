@@ -55,6 +55,16 @@ JavaScript sin dependencias ni compilación.
 - `sw.js`: guarda la app para abrirla sin conexión. **Si añades un archivo a `js/`, ponlo en su lista.**
 - `icons/dibujar.ps1`: vuelve a dibujar los iconos.
 
+## Perfiles de artistas
+
+Crear → Artista junta en una página lo que un artista tiene en cada plataforma. Se pegan sus enlaces a mano o se traen de golpe de [Wikidata](https://www.wikidata.org) y [MusicBrainz](https://musicbrainz.org). Lo de YouTube y Audius se escucha en Onda. Spotify y SoundCloud prohíben mezclar su música con la de otros servicios, así que se quedan en botones que abren su perfil.
+
+Los vídeos de un canal los da el propio reproductor de YouTube a partir del canal: hasta 200, primero los más vistos. Con un enlace `@nombre` hay que averiguar antes el canal, y eso solo se puede si está en Wikidata. Los enlaces de YouTube Music ya lo llevan.
+
+## Buscar en YouTube
+
+La app Android abre los resultados en la propia web de YouTube, sin modificarla ni leerla. Al tocar un vídeo, Onda lo pone en el reproductor oficial. En un navegador normal hay que pegar el enlace.
+
 ## Entrar con Google
 
 Está desactivado (`REGISTERED` en `js/core/account.js`) porque la app no está registrada en Google. Para traer listas basta con pegar su enlace.

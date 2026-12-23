@@ -19,6 +19,7 @@ const sourceTag = (t) => h('span', { class: 'src' }, t.src === 'youtube' ? ytLog
  * ctx.from              { key, name } de dónde sale, para "Suena desde"
  * ctx.grip              muestra el asa para ordenar
  * ctx.extra             opciones propias del menú: [{ icon, label, run }]
+ * ctx.all / ctx.start   si es un trozo de otra lista: cuál y desde dónde
  * ctx.bare              sin carátula: en un disco sería siempre la misma
  * ctx.source            dice de qué fuente es (en listas mezcladas)
  */
@@ -39,7 +40,7 @@ export function trackRow(track, ctx = {}) {
     iconButton('more', `Opciones de ${track.title}`, () => trackMenu(track, ctx)));
 }
 
-export const trackList = (tracks, ctx = {}) => h('ul', { class: 'tracks' }, tracks.map((t, index) => trackRow(t, { ...ctx, list: tracks, index, extra: typeof ctx.extra === 'function' ? ctx.extra(t) : ctx.extra })));
+export const trackList = (tracks, ctx = {}) => h('ul', { class: 'tracks' }, tracks.map((t, i) => trackRow(t, { ...ctx, list: ctx.all ?? tracks, index: (ctx.start ?? 0) + i, extra: typeof ctx.extra === 'function' ? ctx.extra(t) : ctx.extra })));
 
 /** Marca en pantalla la canción que suena y los botones de su lista. */
 export function markPlaying(root = document) {
@@ -132,6 +133,7 @@ export function saveTrack(track) {
 export function card(item, list, from) {
   const inner = (a, line1, line2) => [a, h('span', { class: 't1' }, line1), line2 && h('span', { class: 't2' }, line2)];
   if (item.kind === 'artist') return h('a', { class: 'card round', href: link('artista', item.ref) }, inner(art(item, 'round'), item.name, 'Artista'));
+  if (item.kind === 'perfil') return h('a', { class: 'card round', href: link('perfil', item.ref) }, inner(art(item, 'round'), item.name, 'Tu perfil'));
   if (item.kind === 'genre') return h('a', { class: 'card', href: link('genero', item.ref) }, inner(art(item), item.title, 'Lo más escuchado'));
   if (item.kind === 'archive') return h('a', { class: 'card', href: link('disco', item.ref) }, inner(art(item), item.title, item.concert ? item.artist : [item.artist, item.year].filter(Boolean).join(' · ') || item.note));
   if (item.kind === 'audius-album') return h('a', { class: 'card', href: link('album', item.ref) }, inner(art(item), item.title, `${item.note} · ${item.artist}`));

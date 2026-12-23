@@ -52,6 +52,12 @@ export const audius = {
     const [user, tracks] = await Promise.all([call(`/users/${id}`), call(`/users/${id}/tracks`, { limit: 50, sort: 'plays' })]);
     return { ...toArtist(Array.isArray(user) ? user[0] : user), tracks: tracks.map(toTrack).filter(Boolean) };
   },
+  /** El artista que hay detrás de audius.co/nombre. */
+  async byHandle(handle) {
+    const d = await call(`/users/handle/${encodeURIComponent(handle)}`);
+    const u = Array.isArray(d) ? d[0] : d;
+    return u?.id ? toArtist(u) : null;
+  },
   async album(ref) {
     const id = encodeURIComponent(ref);
     const [pl, tracks] = await Promise.all([call(`/playlists/${id}`), call(`/playlists/${id}/tracks`)]);

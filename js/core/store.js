@@ -1,5 +1,6 @@
 // Biblioteca y ajustes. Se guardan en este dispositivo; nada sale de aquí.
 import { httpsOnly } from './net.js';
+import { cleanLink } from './links.js';
 
 const PREFIX = 'onda.';
 const HISTORY_MAX = 200;
@@ -35,6 +36,7 @@ const db = {
   searches: asArray(read('searches', [])),
   saved: asArray(read('saved', [])).map(cleanPlace).filter(Boolean),
   recents: asArray(read('recents', [])).map(cleanPlace).filter(Boolean),
+  profiles: asArray(read('profiles', [])).map(cleanProfile).filter(Boolean),
   settings: { ...DEFAULTS, ...read('settings', {}) },
 };
 
@@ -52,12 +54,27 @@ function commit(key) {
 
 /** Un disco, artista, lista o género: lo justo para volver a enseñarlo. `key` es su dirección. */
 export function cleanPlace(p) {
-  if (!p || typeof p.key !== 'string' || !/^(disco|album|artista|genero|lista|favoritas|emisoras|mp3|historial)(\/|$)/.test(p.key)) return null;
+  if (!p || typeof p.key !== 'string' || !/^(disco|album|artista|perfil|genero|lista|favoritas|emisoras|mp3|historial)(\/|$)/.test(p.key)) return null;
   const out = { key: p.key.slice(0, 300), at: Number.isFinite(p.at) ? p.at : Date.now() };
   for (const k of ['title', 'label', 'artist', 'year']) if (typeof p[k] === 'string' && p[k]) out[k] = p[k].slice(0, 200);
   for (const k of ['art', 'art2']) { const u = httpsOnly(p[k]); if (u) out[k] = u; }
   if (p.concert === true) out.concert = true;
   return out;
+}
+
+/**
+ * Un artista con sus plataformas. `videos` son los de YouTube, en corto para que quepan muchos:
+ * [identificador, título, canal]. `readAt` dice cuándo se leyeron.
+ */
+export function cleanProfile(p) {
+  if (!p || typeof p.id !== 'string' || !/^\w{6,40}$/.test(p.id) || typeof p.name !== 'string' || !p.name.trim()) return null;
+  const seen = new Set();
+  return {
+    id: p.id, name: p.name.trim().slice(0, 80), at: Number.isFinite(p.at) ? p.at : Date.now(),
+    links: asArray(p.links).map(cleanLink).filter((l) => l && !seen.has(l.url) && seen.add(l.url)).slice(0, 40),
+    videos: asArray(p.videos).filter((v) => Array.isArray(v) && /^[\w-]{11}$/.test(v[0]) && typeof v[1] === 'string').slice(0, 600).map((v) => [v[0], v[1].slice(0, 200), String(v[2] ?? '').slice(0, 100)]),
+    readAt: Number.isFinite(p.readAt) ? p.readAt : 0,
+  };
 }
 
 /** Deja una canción solo con campos conocidos y direcciones seguras. */
@@ -199,6 +216,36 @@ export const store = {
     commit('recents');
   },
 
+  // ---------- Perfiles de artistas ----------
+  get profiles() { return db.profiles; },
+  profile: (id) => db.profiles.find((p) => p.id === id) ?? null,
+  /** El perfil que incluye a este artista de Audius. */
+  profileOf: (ref) => db.profiles.find((p) => p.links.some((l) => l.p === 'audius' && l.ref === ref)) ?? null,
+  createProfile(name, links = []) {
+    const p = cleanProfile({ id: newId(), name, links });
+    if (!p) return null;
+    db.profiles.unshift(p);
+    commit('profiles');
+    // Si ya se le seguía en Audius, el perfil ocupa su sitio.
+    const old = new Set(p.links.filter((l) => l.ref).map((l) => `artista/${l.ref}`));
+    if (db.saved.some((s) => old.has(s.key))) { db.saved = db.saved.filter((s) => !old.has(s.key)); commit('saved'); }
+    return p;
+  },
+  patchProfile(id, change) {
+    const i = db.profiles.findIndex((p) => p.id === id);
+    if (i < 0) return;
+    db.profiles[i] = cleanProfile({ ...db.profiles[i], ...change }) ?? db.profiles[i];
+    commit('profiles');
+  },
+  /** Borra el perfil y devuelve una función que lo recupera. */
+  deleteProfile(id) {
+    const gone = this.profile(id);
+    if (!gone) return () => {};
+    db.profiles = db.profiles.filter((p) => p.id !== id);
+    commit('profiles');
+    return () => { db.profiles.unshift(gone); commit('profiles'); };
+  },
+
   addHistory(track) {
     db.history = [cleanTrack(track), ...db.history.filter((t) => t.id !== track.id)].filter(Boolean).slice(0, HISTORY_MAX);
     commit('history');
@@ -227,7 +274,7 @@ export const store = {
 
   /** La clave de YouTube no se incluye a propósito: es personal. */
   exportData() {
-    return JSON.stringify({ app: 'onda', version: 1, favs: db.favs, lists: db.lists, saved: db.saved, history: db.history }, null, 1);
+    return JSON.stringify({ app: 'onda', version: 1, favs: db.favs, lists: db.lists, saved: db.saved, profiles: db.profiles, history: db.history }, null, 1);
   },
   /** Suma la copia a lo que ya hay, sin borrar nada. */
   importData(text) {
@@ -242,6 +289,8 @@ export const store = {
     db.history = merge(db.history, data.history).slice(0, HISTORY_MAX);
     const have = new Set(db.saved.map((p) => p.key));
     db.saved.push(...asArray(data.saved).map(cleanPlace).filter((p) => p && !have.has(p.key) && have.add(p.key)));
+    const known = new Set(db.profiles.map((p) => p.id));
+    db.profiles.push(...asArray(data.profiles).map(cleanProfile).filter((p) => p && !known.has(p.id) && known.add(p.id)));
     let added = 0;
     for (const l of asArray(data.lists)) {
       if (!l || typeof l.id !== 'string' || typeof l.name !== 'string') continue;
@@ -249,7 +298,7 @@ export const store = {
       if (mine) mine.tracks = merge(mine.tracks, l.tracks);
       else { db.lists.push({ id: l.id.slice(0, 40), name: l.name.slice(0, 80), tracks: merge([], l.tracks), ...(/^[\w-]{10,60}$/.test(l.yt ?? '') && { yt: l.yt }) }); added++; }
     }
-    for (const key of ['favs', 'history', 'lists', 'saved']) commit(key);
+    for (const key of ['favs', 'history', 'lists', 'saved', 'profiles']) commit(key);
     return { lists: added, favs: db.favs.length };
   },
 };

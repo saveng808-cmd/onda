@@ -1,10 +1,12 @@
 // Pruebas de la lógica, sin red. Abre http://localhost:4173/tests/index.html
 import { Queue } from '../js/core/queue.js';
 import { readTags, fromFileName } from '../js/core/id3.js';
-import { cleanTrack, cleanPlace } from '../js/core/store.js';
+import { cleanTrack, cleanPlace, cleanProfile } from '../js/core/store.js';
 import { fromSpotifyJson, fromCsv, fromText, readLists, sameSong } from '../js/core/lists.js';
 import { toFind } from '../js/sources/finder.js';
 import { httpsOnly } from '../js/core/net.js';
+import { readLink, isArtist } from '../js/core/links.js';
+import { linksOf, linksOfClaims } from '../js/sources/artists.js';
 import { toTrack as fromAudius } from '../js/sources/audius.js';
 import { luceneQuery, seconds, pickFiles, toTracks, canStream, toItem } from '../js/sources/archive.js';
 import { toStation } from '../js/sources/radio.js';
@@ -189,6 +191,37 @@ await test('discos y artistas guardados: solo direcciones conocidas y datos segu
   same(cleanPlace({ key: 'album/ab1', title: 'T', label: 'Álbum', artist: 'A', art: 'https://x.org/a.jpg', at: 5, malo: 1 }), { key: 'album/ab1', at: 5, title: 'T', label: 'Álbum', artist: 'A', art: 'https://x.org/a.jpg' });
   same([cleanPlace({ key: 'ajustes' }), cleanPlace({ key: 'javascript:1' }), cleanPlace({ key: 'albumes/1' }), cleanPlace(null)], [null, null, null, null]);
   same('art' in cleanPlace({ key: 'artista/x', art: 'http://x.org/a.jpg' }), false);
+});
+const UC = 'UCM9r1xn6s30OnlJWb-jc3Sw';
+await test('reconoce los enlaces de un artista en cada plataforma', () => {
+  const p = (u) => { const l = readLink(u); return l && [l.p, l.url, l.channel ?? l.handle ?? l.list ?? l.video ?? '']; };
+  same(p(`https://music.youtube.com/channel/${UC}?si=x`), ['youtube', `https://www.youtube.com/channel/${UC}`, UC]);
+  same(p('https://youtube.com/@Saven808?si=abc'), ['youtube', 'https://www.youtube.com/@Saven808', 'Saven808']);
+  same(p('https://youtu.be/M7lc1UVf-VE?si=1'), ['youtube', 'https://www.youtube.com/watch?v=M7lc1UVf-VE', 'M7lc1UVf-VE']);
+  same(p('https://music.youtube.com/playlist?list=OLAK5uy_abcdefg'), ['youtube', 'https://www.youtube.com/playlist?list=OLAK5uy_abcdefg', 'OLAK5uy_abcdefg']);
+  same(p('Mira https://open.spotify.com/intl-es/artist/15UsO?si=9'), ['spotify', 'https://open.spotify.com/intl-es/artist/15UsO', '']);
+  same(p('soundcloud.com/jahseh-onfroy'), ['soundcloud', 'https://soundcloud.com/jahseh-onfroy', '']);
+  same(p('https://audius.co/xxx'), ['audius', 'https://audius.co/xxx', 'xxx']);
+  same(p('https://saven.es/?a=1'), ['web', 'https://saven.es/?a=1', '']);
+  same([p('javascript:alert(1)'), p('hola'), p(''), p('https://a:b@saven.es'), p('https://youtube.com/')], [null, null, null, null, null]);
+  same(p('https://spotify.com.malo.com/x')[0], 'web');
+  const artist = (u) => isArtist(readLink(u));
+  same(['https://open.spotify.com/intl-es/artist/15UsO?si=9', `https://youtube.com/channel/${UC}`, 'https://youtube.com/@Saven808?si=1', 'https://soundcloud.com/jahseh-onfroy?si=1', 'https://audius.co/xxx', 'https://music.apple.com/us/artist/1082533559'].map(artist), Array(6).fill(true));
+  same(['https://open.spotify.com/playlist/1', 'https://youtu.be/M7lc1UVf-VE', 'https://www.youtube.com/playlist?list=PLabcdefghij', 'https://soundcloud.com/a/cancion', 'https://saven.es', 'xxxtentacion', 'bad bunny', 'A.D.I.D.A.S'].map(artist), Array(8).fill(false));
+});
+await test('ordena los enlaces de MusicBrainz y quita los que no sirven', () => {
+  const r = (type, resource, ended = false) => ({ type, ended, url: { resource } });
+  same(linksOf([r('wikidata', 'https://www.wikidata.org/wiki/Q1'), r('soundcloud', 'https://soundcloud.com/a'), r('official homepage', 'https://a.com/'), r('youtube', `https://www.youtube.com/channel/${UC}`), r('social network', 'https://twitter.com/viejo', true), r('free streaming', 'https://open.spotify.com/artist/1'), r('streaming', 'https://open.spotify.com/artist/1')]).map((l) => l.p), ['youtube', 'spotify', 'soundcloud', 'web']);
+});
+await test('lee los enlaces de una ficha de Wikidata', () => {
+  const c = (value, rank = 'normal', qualifiers) => ({ rank, qualifiers, mainsnak: { datavalue: { value } } });
+  same(linksOfClaims({ P3040: [c('viejo', 'normal', { P582: [1] }), c('nuevo')], P1902: [c('a1'), c('b2', 'preferred')], P2397: [c(UC)], P856: [c('javascript:alert(1)')], P2002: [c('malo', 'deprecated')], P2003: [{ rank: 'normal', mainsnak: { snaktype: 'novalue' } }] }).map((l) => l.url),
+    [`https://www.youtube.com/channel/${UC}`, 'https://open.spotify.com/artist/b2', 'https://soundcloud.com/nuevo']);
+});
+await test('los perfiles se guardan solo con datos conocidos', () => {
+  const p = cleanProfile({ id: 'abc123', name: ' X ', at: 1, readAt: 2, malo: 1, links: [{ url: 'https://audius.co/x', ref: 'eP9k7', malo: 1 }, { url: 'https://audius.co/x' }, { url: 'javascript:1' }, { url: 'https://youtube.com/@xxx', channel: UC }], videos: [['M7lc1UVf-VE', 'T', 'C', 'z'], ['malo', 'T'], 3] });
+  same(p, { id: 'abc123', name: 'X', at: 1, links: [{ p: 'audius', url: 'https://audius.co/x', handle: 'x', ref: 'eP9k7' }, { p: 'youtube', url: 'https://www.youtube.com/@xxx', handle: 'xxx', channel: UC }], videos: [['M7lc1UVf-VE', 'T', 'C']], readAt: 2 });
+  same([cleanProfile(null), cleanProfile({ id: 'abc123', name: ' ' }), cleanProfile({ id: '../x', name: 'a' })], [null, null, null]);
 });
 
 const bad = results.filter((r) => r.error);

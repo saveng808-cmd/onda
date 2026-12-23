@@ -2,6 +2,7 @@
 import { h, icon, iconButton, askName, sheet, logo } from './dom.js';
 import { link, markPlaying } from './rows.js';
 import { resolve, placeArt } from './places.js';
+import { newProfile } from './profile.js';
 import { store } from '../core/store.js';
 
 const CHIPS = [['listas', 'Listas'], ['albumes', 'Álbumes'], ['artistas', 'Artistas']];
@@ -18,6 +19,7 @@ export function createSheet() {
       h('span', { class: 'bubble' }, icon(name)), h('span', { class: 'grow' }, h('span', { class: 't1' }, title), h('span', { class: 't2' }, text))));
     return h('ul', { class: 'menu create' },
       option('file', 'Lista', 'Crea una lista con las canciones que quieras', { onclick: () => { close(); newList(); } }),
+      option('person', 'Artista', 'Junta su YouTube, su Spotify, su SoundCloud…', { onclick: () => { close(); newProfile(); } }),
       option('import', 'Importar listas', 'Trae las tuyas o las de tus amigos', { href: '#/importar', onclick: close }),
       option('plus', 'Tus MP3', 'Añade la música que tengas en el móvil', { href: '#/mp3', onclick: close }));
   });
@@ -32,6 +34,7 @@ function entries() {
     { ...add('favoritas', 'listas', `Lista • ${songs(store.favs.length - live)}`), pinned: true },
     live && add('emisoras', 'listas', `Lista • ${live} ${live === 1 ? 'emisora' : 'emisoras'}`),
     ...store.lists.map((l) => add(`lista/${l.id}`, 'listas', `Lista • ${songs(l.tracks.length)}`, bornAt(l.id))),
+    ...store.profiles.map((p) => add(`perfil/${p.id}`, 'artistas', 'Artista', p.at)),
     ...store.saved.map((p) => {
       const r = resolve(p);
       return { ...r, group: r.round ? 'artistas' : r.label === 'Lista' ? 'listas' : 'albumes', sub: r.round ? 'Artista' : [r.label, r.artist].filter(Boolean).join(' • '), at: Math.max(p.at, last.get(p.key) ?? 0) };
