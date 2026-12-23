@@ -73,6 +73,8 @@ export const PROFILE = {
 /** Las listas que hace YouTube Music con todas las canciones de alguien: su dirección sale al tocar cualquiera en su página. */
 export const SONGS = '^https://(www|m|music)\\.youtube\\.com/(watch|playlist)\\?([^#]*&)?list=OLAK5uy_[\\w-]+';
 export const isSongs = (l) => /^OLAK5uy_/.test(l?.list ?? '');
+/** Los discos y los vídeos usan listas iguales. De su nombre («Top songs», «Album - Futuro», «Videos») sale qué parte es, o '' si están todas. */
+export const partOf = (title) => (title === 'Videos' ? 'Vídeos' : title.match(/^\S+ - (.+)$/)?.[1] ?? '');
 
 /** ¿Lleva a la página de un artista? Las listas, los discos y las canciones no cuentan. */
 export function isArtist(l) {
@@ -112,5 +114,6 @@ export function cleanLink(l) {
   if (!read) return null;
   if (read.p === 'youtube' && CHANNEL.test(l.channel ?? '')) read.channel = l.channel;
   if (read.p === 'audius' && /^[\w-]{1,20}$/.test(l.ref ?? '')) read.ref = l.ref;
+  if (isSongs(read) && l.part && typeof l.part === 'string') read.part = l.part.slice(0, 100);
   return read;
 }

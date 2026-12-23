@@ -59,7 +59,7 @@ JavaScript sin dependencias ni compilación.
 
 Al buscar a alguien conocido, **Traer su música** crea su perfil con todas sus plataformas y sus canciones. Para los demás: Crear → Artista. La app Android abre cada plataforma con el nombre ya buscado y basta con tocar su perfil; con el primero suelen salir los demás, porque [Wikidata](https://www.wikidata.org) y [MusicBrainz](https://musicbrainz.org) saben de quién es. En un navegador hay que pegar los enlaces.
 
-- **Sus canciones de YouTube Music**: al tocar una en su página, la dirección lleva la lista con todas (`OLAK5uy_…`), también las de artistas pequeños y las colaboraciones. **Traer todas sus canciones** abre esa página; Onda se queda con la dirección y el resto lo da el reproductor de YouTube.
+- **Sus canciones de YouTube Music**: al tocar una en su página, la dirección lleva la lista con todas (`OLAK5uy_…`), también las de artistas pequeños y las colaboraciones. **Traer todas sus canciones** abre esa página; Onda se queda con la dirección y el resto lo da el reproductor de YouTube. A veces esa página solo enseña discos: cada uno se suma y Onda avisa de que puede haber más.
 - **Su canal de YouTube**: los vídeos los da el propio reproductor de YouTube, hasta 200 por lista, primero los más vistos. Un @nombre no dice qué canal es, salvo que esté en Wikidata. Todo se relee cada mes.
 - **Audius**: todas sus canciones.
 - **El resto de su catálogo**: los nombres salen de MusicBrainz, también los de sus colaboraciones. La primera vez se elige el vídeo y queda guardado. MusicBrainz se satura a menudo: se trae por tandas y, si se corta, sigue otro día.

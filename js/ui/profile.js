@@ -16,8 +16,9 @@ import { profileTracks, isOld } from '../sources/profiles.js';
 
 const DAY = 24 * 3600 * 1000;
 const MAX = 600;
-/** Tiene su YouTube enlazado, pero no la lista con todas sus canciones. */
-const lacksSongs = (p) => p.links.some((l) => l.p === 'youtube') && !p.links.some(isSongs);
+/** Tiene su YouTube enlazado, pero no la lista con todas sus canciones: nada o solo discos sueltos. */
+const lacksSongs = (p) => p.links.some((l) => l.p === 'youtube') && !p.links.some((l) => isSongs(l) && !l.part);
+const lastPart = (p) => (lacksSongs(p) ? p.links.filter(isSongs).at(-1)?.part : '');
 const goTo = (id, replace) => { const to = link('perfil', id); if (replace) location.replace(to); else location.hash = to; };
 
 // ---------- Página de un artista de Audius ----------
@@ -172,7 +173,7 @@ export function editProfile(id, { read = false, songs: straight = false, add: fi
 
     function paint() {
       const linked = now().links.map((l) => h('li', { class: 'linked' }, icon('check'),
-        h('span', { class: 'grow' }, h('span', { class: 't1' }, isSongs(l) ? 'Canciones de YouTube Music' : l.list ? 'Lista de YouTube' : PLATFORMS[l.p]), h('span', { class: 't2' }, l.url.replace(/^https:\/\/(www\.)?/, ''))),
+        h('span', { class: 'grow' }, h('span', { class: 't1' }, isSongs(l) ? (l.part ? `YouTube Music: ${l.part}` : 'Canciones de YouTube Music') : l.list ? 'Lista de YouTube' : PLATFORMS[l.p]), h('span', { class: 't2' }, l.url.replace(/^https:\/\/(www\.)?/, ''))),
         iconButton('close', `Quitar ${PLATFORMS[l.p]}`, () => {
           store.patchProfile(id, { links: now().links.filter((x) => x.url !== l.url) });
           paint();
@@ -220,7 +221,7 @@ export function editProfile(id, { read = false, songs: straight = false, add: fi
 
     /** Trae la lista con todas sus canciones. Devuelve si ha ido bien, o null si se cierra sin elegir. */
     async function bring() {
-      const list = await pickSongs(now().links.find((l) => l.p === 'youtube' && (l.handle || l.channel)), now().name);
+      const list = await pickSongs(now().links.find((l) => l.p === 'youtube' && (l.handle || l.channel)), now().name, { more: now().links.some(isSongs) });
       if (!list || gone) return null;
       return now().links.some((l) => l.url === list.url) ? readVideos() : add([list], { more: false });
     }
@@ -290,8 +291,11 @@ export function editProfile(id, { read = false, songs: straight = false, add: fi
         store.patchProfile(id, { videos: [...videos, ...kept], readAt: kept.length || (missed && !videos.length) ? now().readAt : Date.now() });
         const lost = want.length - videos.length;
         const shut = !missed && !videos.length && lacksSongs(now()); // el canal no enseña su lista
+        const part = lastPart(now());
+        const shown = profileTracks(now());
+        const count = shown.songs.length + shown.videos.length; // los videoclips no son canciones nuevas
         fine = !missed && !shut;
-        say(shut ? `Con ese enlace YouTube no dice qué canciones tiene. ${HOW()}` : fine ? [videos.length && `Listo: ${songs(videos.length)} de YouTube.`, lost && `${lost} no ${lost === 1 ? 'deja' : 'dejan'} verse fuera de su web.`].filter(Boolean).join(' ') : 'No he podido leer todo lo de YouTube. Prueba otra vez en un rato.', missed);
+        say(shut ? `Con ese enlace YouTube no dice qué canciones tiene. ${HOW()}` : fine ? [count && `Listo: ${songs(count)} de YouTube.`, lost && `${lost} no ${lost === 1 ? 'deja' : 'dejan'} verse fuera de su web.`, part && `Lo último es solo «${part}». ${HOW()}`].filter(Boolean).join(' ') : 'No he podido leer todo lo de YouTube. Prueba otra vez en un rato.', missed);
       } catch { say('YouTube no responde ahora mismo. Prueba otra vez en un rato.', true); } finally {
         busy = false;
         preview.hidden = true;
@@ -375,7 +379,9 @@ export function editProfile(id, { read = false, songs: straight = false, add: fi
         const fine = await bring();
         if (gone) return;
         if (fine !== false) close();
-        if (fine) toast(status.textContent);
+        const part = lastPart(now());
+        if (fine && part) toast(`Añadido «${part}». Puede haber más`, { label: 'Traer más', run: () => editProfile(id, { songs: true }) });
+        else if (fine) toast(status.textContent);
         return;
       }
       if (first) add([first]); else if (read) readVideos();

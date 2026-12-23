@@ -1,5 +1,5 @@
 // Guarda la app para que abra sin conexión. La música de internet no se toca.
-const CACHE = 'onda-16';
+const CACHE = 'onda-17';
 const FONTS = 'onda-letra';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/theme.js', 'js/main.js',

@@ -301,7 +301,11 @@ if (PART === 'fuentes') {
   await wait(12);
   shot('8-canciones');
   sh('input tap 400 1226'); // la primera, si la página sale como siempre
-  const real = await until(() => web.run('return got'), 10);
+  let real = await until(() => web.run('return got'), 10);
+  if (!real) { // a veces solo salen discos: se cierra lo que se haya abierto y se toca el primero
+    sh('input tap 900 1000; sleep 2; input tap 200 1350');
+    real = await until(() => web.run('return got'), 15);
+  }
   console.log('  con un toque de verdad:', real || 'no ha acertado');
   if (!real) await tap("history.pushState({}, '', '/watch?v=cefKY5O9t5I&list=OLAK5uy_lVhS_U-Hjq_xlgwkJnjzequu7TzLRM2Ng')", '8-canciones-2');
   const all = await until(() => web.run('return got'), 15);

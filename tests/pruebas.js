@@ -5,7 +5,7 @@ import { cleanTrack, cleanPlace, cleanProfile } from '../js/core/store.js';
 import { fromSpotifyJson, fromCsv, fromText, readLists, sameSong } from '../js/core/lists.js';
 import { toFind, wantOf } from '../js/sources/finder.js';
 import { httpsOnly } from '../js/core/net.js';
-import { readLink, isArtist, idOf, PROFILE, SONGS, isSongs, FINDERS } from '../js/core/links.js';
+import { readLink, isArtist, idOf, PROFILE, SONGS, isSongs, partOf, cleanLink, FINDERS } from '../js/core/links.js';
 import { profileTracks } from '../js/sources/profiles.js';
 import { linksOf, linksOfClaims, cleanCatalog, songKey, videoKeys } from '../js/sources/artists.js';
 import { toTrack as fromAudius } from '../js/sources/audius.js';
@@ -267,6 +267,11 @@ await test('reconoce la lista con todas las canciones de un artista', () => {
   const list = 'OLAK5uy_lVhS_U-Hjq_xlgwkJnjzequu7TzLRM2Ng';
   for (const u of [`https://music.youtube.com/watch?v=cefKY5O9t5I&list=${list}`, `https://music.youtube.com/playlist?list=${list}`, `https://music.youtube.com/watch?list=${list}&v=cefKY5O9t5I`]) same([new RegExp(SONGS).test(u), isSongs(readLink(u)), readLink(u).url], [true, true, `https://www.youtube.com/playlist?list=${list}`], u);
   for (const u of ['https://music.youtube.com/@saven808', 'https://music.youtube.com/watch?v=cefKY5O9t5I', 'https://music.youtube.com/watch?v=cefKY5O9t5I&list=RDAMVMcefKY5O9t5I', `https://music.youtube.com/channel/${UC}`]) same([new RegExp(SONGS).test(u), isSongs(readLink(u))], [false, false], u);
+});
+await test('distingue todas sus canciones de un disco suelto', () => {
+  same(['Top songs', 'Album - Futuro', 'Videos', 'Single - A - B', ''].map(partOf), ['', 'Futuro', 'Vídeos', 'A - B', '']);
+  const url = 'https://www.youtube.com/playlist?list=OLAK5uy_mfGU1Kj22O-NTbEcg7TBG9MpBwsznKdko';
+  same([cleanLink({ url, part: 'Futuro' }).part, 'part' in cleanLink({ url }), 'part' in cleanLink({ url: 'https://soundcloud.com/a', part: 'x' })], ['Futuro', false, false]);
 });
 await test('en Spotify se busca el nombre, en el móvil y en el ordenador', () => {
   const { url } = FINDERS.spotify;
