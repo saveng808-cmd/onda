@@ -83,7 +83,7 @@ const outside = (word) => ({ url: (n) => `https://duckduckgo.com/?q=${q(`${n} ${
 /** Dónde se busca a un artista en cada plataforma y qué webs se pueden abrir mientras. */
 export const FINDERS = {
   youtube: { url: (n) => `https://music.youtube.com/search?q=${q(n)}`, hosts: ['youtube.com', 'consent.google.com'] },
-  spotify: { url: (n) => `https://open.spotify.com/search/${q(n)}/artists`, hosts: ['open.spotify.com'] },
+  spotify: { url: (n) => `https://open.spotify.com/search/${q(n)}`, hosts: ['open.spotify.com'] },
   soundcloud: { url: (n) => `https://m.soundcloud.com/search/people?q=${q(n)}`, hosts: ['soundcloud.com'] },
   instagram: outside('instagram'),
   tiktok: outside('tiktok'),

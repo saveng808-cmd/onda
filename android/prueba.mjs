@@ -59,10 +59,12 @@ async function controlsInSight(name) {
   sh('cmd statusbar expand-notifications');
   await wait(4);
   const seen = await until(() => {
+    // A veces Android no hace caso a la orden de abrirlo: entonces se baja con el dedo.
+    if (!/content-desc="(Play|Reproducir)/.test(sh('uiautomator dump /sdcard/panel.xml >/dev/null; cat /sdcard/panel.xml'))) sh('input swipe 540 10 540 1600 250; sleep 2');
     sh('uiautomator dump /sdcard/panel.xml');
     const panel = sh('cat /sdcard/panel.xml');
     return panel.includes(title.replace(/&/g, '&amp;')) && /content-desc="(Play|Reproducir)/.test(panel);
-  }, 12, 3);
+  }, 24, 3);
   shot(name);
   if (!seen) console.log(sh('dumpsys notification --noredact').split('NotificationRecord').find((r) => r.includes(APP))?.slice(0, 1500) ?? 'Android no tiene la notificación');
   sh('cmd statusbar collapse; cmd media_session dispatch play');
@@ -225,11 +227,12 @@ if (PART === 'fuentes') {
   // el toque se imita cambiando de dirección, que es lo único que mira la app.
   check('la app ofrece buscar en otras webs', await web.run("const { native } = await import('/onda/js/core/native.js'); return native.panel === true"));
   /** Hace como si se tocara un enlace en la web de encima. */
-  async function tap(code, name) {
+  async function tap(code, name, asks) {
     const other = await page(OTHER);
     await wait(9);
     if (name) shot(name);
     console.log('  abierta:', (await other.run('return location.href')).slice(0, 90));
+    if (asks) check(`busca «${asks}» y no otra cosa`, (await other.run("return [...document.querySelectorAll('input')].map((i) => i.value).join('|')")).includes(asks));
     await other.run(`setTimeout(() => { ${code} }, 300)`);
     other.close();
   }
@@ -255,7 +258,7 @@ if (PART === 'fuentes') {
     ['instagram', "location.href = 'https://www.instagram.com/rosalia.vt/?hl=es'", 'https://www.instagram.com/rosalia.vt'],
   ]) {
     await search(`window.got = ''; c.pickProfile('Rosalía', '${p}').then((l) => { got = l?.url ?? 'nada'; })`);
-    await tap(go, `8-perfil-${p}`);
+    await tap(go, `8-perfil-${p}`, 'Rosalía');
     const got = await until(() => web.run('return got'), 15);
     check(`el perfil de ${p} llega a Onda`, got === want && !!(await gone()), got);
   }
@@ -269,7 +272,7 @@ if (PART === 'fuentes') {
   shot('8-perfil-youtube');
   sh('input tap 990 210'); // Saltar
   check('saltar pasa a la siguiente plataforma', !!(await until(() => open(/open\.spotify\.com/), 20)));
-  await tap("history.pushState({}, '', '/intl-es/artist/7ltDVBr6mKbRvohxheJ9h1')", '8-perfil-spotify');
+  await tap("history.pushState({}, '', '/intl-es/artist/7ltDVBr6mKbRvohxheJ9h1')", '8-perfil-spotify', 'Rosalía');
   const links = await until(() => web.run("const { store } = await import('/onda/js/core/store.js'); const l = store.profile(artist).links.map((x) => x.p); return l.length > 5 && l.join(' ')"), 60);
   check('con el de Spotify salen los demás perfiles', !!links && !!(await gone()), links || '');
   const songs = await until(() => web.run("const { store } = await import('/onda/js/core/store.js'); return store.profile(artist).videos.length"), 60);
