@@ -24,9 +24,9 @@ La APK carga la web publicada, así que los cambios de la web llegan solos. Solo
 | Internet Archive | Conciertos (`etree`) y sellos de internet (`netlabels`) | No | Sí |
 | Radio Browser | Emisoras de todo el mundo | Los de cada emisora | Sí |
 | Mis MP3 | Lo que añadas tú, guardado en el móvil | No | Sí, y sin conexión |
-| YouTube | Todo lo que se deje ver fuera de su web | Los suyos | No |
+| YouTube | Todo lo que se deje ver fuera de su web | Los suyos | No: Onda sigue con lo que sí pueda |
 
-**YouTube** suena siempre en su reproductor oficial, a la vista y con sus anuncios, porque así lo piden sus normas. Puede ir en grande o en pequeño sobre la barra de abajo (200 × 200, lo mínimo que permiten, y sin nada encima) mientras se usa el resto de la app. No hace falta cuenta: pega un enlace, o busca el vídeo en YouTube y toca Compartir → Onda. En la web queda la opción de usar una clave de API (Ajustes → YouTube → Avanzado). Si hay canciones en las fuentes libres, YouTube se queda en un botón para no gastar búsquedas.
+**YouTube** suena siempre en su reproductor oficial, a la vista y con sus anuncios, porque así lo piden sus normas. Puede ir en grande o en pequeño sobre la barra de abajo (200 × 200, lo mínimo que permiten, y sin nada encima) mientras se usa el resto de la app. Al salir de Onda o apagar la pantalla se para, y Onda sigue sola con la misma canción si está en tus MP3 o en Audius (solo cuentas verificadas), o con la siguiente de la cola que pueda sonar. Para lo que solo está en YouTube, ⋯ → Oírla con la pantalla apagada la abre en Spotify o YouTube Music. No hace falta cuenta: pega un enlace, o busca el vídeo en YouTube y toca Compartir → Onda. En la web queda la opción de usar una clave de API (Ajustes → YouTube → Avanzado). Si hay canciones en las fuentes libres, YouTube se queda en un botón para no gastar búsquedas.
 
 Spotify y SoundCloud no permiten mezclarse con otras fuentes: Onda solo abre su búsqueda en su app.
 

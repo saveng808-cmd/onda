@@ -3,7 +3,7 @@ import { Queue } from '../js/core/queue.js';
 import { readTags, fromFileName } from '../js/core/id3.js';
 import { cleanTrack, cleanPlace, cleanProfile } from '../js/core/store.js';
 import { fromSpotifyJson, fromCsv, fromText, readLists, sameSong } from '../js/core/lists.js';
-import { toFind } from '../js/sources/finder.js';
+import { toFind, wantOf } from '../js/sources/finder.js';
 import { httpsOnly } from '../js/core/net.js';
 import { readLink, isArtist, idOf, PROFILE, FINDERS } from '../js/core/links.js';
 import { profileTracks } from '../js/sources/profiles.js';
@@ -177,6 +177,15 @@ await test('solo da por buena la misma canción del mismo artista', () => {
   same(sameSong(w, { title: 'Tití Me Preguntó', artist: 'Fan de Bad Bunny', dur: 200 }), false);
   same(sameSong(w, { title: 'Tití Me Preguntó', artist: 'Bad Bunny', dur: 260 }), false);
   same(sameSong({ title: 'X', artist: '' }, { title: 'X', artist: '' }), false);
+});
+await test('sabe qué canción es un vídeo y la reconoce en tus MP3', () => {
+  const video = (title, artist) => wantOf({ src: 'youtube', title, artist });
+  same(video('XXXTENTACION - SAD!', 'XXXTENTACION'), { title: 'SAD!', artist: 'XXXTENTACION', dur: 0 });
+  same(video('SAD!', 'XXXTENTACION - Topic').artist, 'XXXTENTACION');
+  same(video('WALLACE - DIOSA (Prod. Saven)', 'WALLACE').title, 'DIOSA');
+  same(sameSong(video('XXXTENTACION - changes (Official Audio)', 'xxxtentacionVEVO'), { title: 'Changes', artist: 'XXXTENTACION', dur: 122 }), true);
+  same(sameSong(video('XXXTENTACION - changes', 'Un fan'), { title: 'Changes (Remix)', artist: 'XXXTENTACION' }), false);
+  same(wantOf({ src: 'youtube', title: 'v', artist: 'c', want: { title: 'Strobe', artist: 'deadmau5', dur: 600 } }).title, 'Strobe');
 });
 await test('las importadas se guardan con lo que se pedía', () => {
   const f = toFind({ title: 'Strobe', artist: 'deadmau5', album: 'A', dur: 600 });

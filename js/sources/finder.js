@@ -11,6 +11,17 @@ export const toFind = (s) => {
   return { id: `find:${ref}`, src: 'find', ref, title: s.title, artist: s.artist, album: s.album, dur: s.dur };
 };
 
+/** Qué canción es un vídeo. Su título suele llevar también el artista: «Artista - Canción (Official Video)». */
+export function wantOf(t) {
+  if (t.want) return t.want;
+  if (t.src !== 'youtube') return t;
+  const channel = t.artist.replace(/\s+-\s+Topic$|VEVO$/i, '').trim();
+  const title = t.title.replace(/\s*[([]\s*(?:prod|visuali[sz]er|videoclip|clip|v[ií]deo|oficial|lyric)[^)\]]*[)\]]/gi, '').trim() || t.title;
+  const [who, ...rest] = title.split(/\s+[-–—|]\s+/);
+  if (!rest.length) return { title, artist: channel, dur: 0 };
+  return { title: rest.join(' - '), artist: [...new Set([who, channel])].filter(Boolean).join(', '), dur: 0 };
+}
+
 export const queryOf = (t) => [t.artist.split(/[,;]/)[0], t.title].filter(Boolean).join(' ');
 
 /** La canción encontrada recuerda qué se pedía, para poder cambiar de versión. */
@@ -29,10 +40,9 @@ export const finder = {
     return hit ? found(want, hit) : null;
   },
 
-  /** `video: false` cuando la pantalla está apagada: YouTube no podría sonar. */
-  async find(want, { video = true } = {}) {
+  async find(want) {
     const hit = await this.free(want).catch(() => null);
-    if (hit || !video) return hit;
+    if (hit) return hit;
     if (!youtube.ready) {
       const e = new Error(`«${want.title}» no está en las fuentes libres.`);
       e.needsAccount = true;

@@ -3,7 +3,7 @@ import { h, icon, toast, sheet, ytLogo } from './dom.js';
 import { account } from '../core/account.js';
 import { native } from '../core/native.js';
 import { player } from '../core/player.js';
-import { finder, queryOf } from '../sources/finder.js';
+import { finder, queryOf, wantOf } from '../sources/finder.js';
 import { youtube, videoId } from '../sources/youtube.js';
 import { FINDERS, PROFILE, PLATFORMS, readLink, isArtist } from '../core/links.js';
 
@@ -113,4 +113,26 @@ export function lockedSheet(track) {
     h('div', { class: 'btns' }, searchOutside(track)),
     h('p', { class: 'note' }, 'Abre el vídeo, toca Compartir y elige Onda. Se queda guardada en tu lista.')),
   { item: track, sub: track.artist });
+}
+
+// ---------- Fuera de la pantalla ----------
+/** Un vídeo no puede sonar sin verse: dónde oír esa canción con el móvil guardado. */
+export function awaySheet(track) {
+  const want = wantOf(track);
+  const q = encodeURIComponent(queryOf(want));
+  sheet(track.title, (close) => {
+    const why = h('p', null, 'YouTube no deja que sus vídeos suenen sin verse. Para oírla con el móvil guardado:');
+    const item = (mark, t1, t2, props) => h('li', null, h('a', { onclick: close, ...props }, mark, h('span', { class: 'grow' }, h('span', { class: 't1' }, t1), h('span', { class: 't2' }, t2))));
+    const out = { target: '_blank', rel: 'noopener' };
+    const mine = item(icon('file'), 'Añadir mi MP3', 'Al apagar la pantalla, Onda cambia sola a él', { href: '#/mp3' });
+    finder.free(want).then((t) => {
+      if (!t) return;
+      why.textContent = `También está en ${t.src === 'local' ? 'Mis MP3' : 'Audius'}: al apagar la pantalla, Onda sigue sola con esa.`;
+      mine.remove();
+    }).catch(() => {});
+    return h('div', { class: 'locked' }, why, h('ul', { class: 'menu picks' },
+      item(icon('out'), 'Abrir en Spotify', 'Gratis, con anuncios', { href: `https://open.spotify.com/search/${q}`, ...out }),
+      item(ytLogo(), 'Abrir en YouTube Music', 'Hace falta YouTube Premium', { href: track.src === 'youtube' ? `https://music.youtube.com/watch?v=${track.ref}` : `https://music.youtube.com/search?q=${q}`, ...out }),
+      mine));
+  }, { item: track, sub: 'Con la pantalla apagada' });
 }

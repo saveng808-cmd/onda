@@ -556,7 +556,7 @@ function youtubeSettings(key, keyForm, out) {
       : [h('p', null, 'Para traer un vídeo o una lista, pega su enlace en Buscar. No hace falta ninguna cuenta.')]));
   paint();
   return h('section', null, h('h2', { class: 'with-logo' }, ytLogo(), 'YouTube'), box,
-    h('p', { class: 'note' }, 'Los vídeos suenan en el reproductor de YouTube, con sus anuncios y con la pantalla encendida.'),
+    h('p', { class: 'note' }, 'Los vídeos suenan en el reproductor de YouTube, con sus anuncios y con la pantalla encendida. Al apagarla, Onda sigue con la siguiente canción que no sea un vídeo.'),
     native.google ? '' : h('details', null, h('summary', null, 'Avanzado: buscar con una clave de API'), h('ol', null,
       h('li', null, 'Entra en ', out('https://console.cloud.google.com/projectcreate', 'Google Cloud'), ' con tu cuenta y crea un proyecto.'),
       h('li', null, 'Activa la ', out('https://console.cloud.google.com/apis/library/youtube.googleapis.com', 'YouTube Data API v3'), '.'),

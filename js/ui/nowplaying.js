@@ -2,7 +2,7 @@
 import { h, icon, iconButton, art, clock, toast, sheet, sortable, swipe, ytLogo, paintSaved, share, SOURCE_NAME } from './dom.js';
 import { saveTrack, trackMenu, trackRow, markPlaying, markSaved, link } from './rows.js';
 import { tintOf, ownTint } from './color.js';
-import { lockedSheet } from './connect.js';
+import { lockedSheet, awaySheet } from './connect.js';
 import { player } from '../core/player.js';
 import { store } from '../core/store.js';
 
@@ -237,6 +237,14 @@ function paintQueueState() {
   paintQueue();
 }
 
+/** Al volver a la app: qué ha pasado con el vídeo que sonaba. */
+function tellBack(left) {
+  const { track, now, same } = left;
+  if (!now) return toast(`«${track.title}» no suena fuera de Onda.`, { label: 'Cómo oírla', run: () => awaySheet(track) });
+  if (!same) return toast(`«${track.title}» no suena fuera de Onda. He seguido con la cola.`, { label: 'Volver', run: () => player.resume(left) });
+  if (s.track === now) toast(`Ahora suena desde ${now.src === 'local' ? 'Mis MP3' : 'Audius'}: ahí no se para al salir.`);
+}
+
 export function startPlayerUi() {
   player.on('track', () => { paintTrack(); paintStatus(); paintQueue(); });
   player.on('status', paintStatus);
@@ -247,6 +255,7 @@ export function startPlayerUi() {
   player.on('reveal', () => { folded = false; placeVideo(); });
   player.on('queue', paintQueueState);
   player.on('error', (e) => toast(e.detail));
+  player.on('back', (e) => tellBack(e.detail));
   player.on('locked', (e) => lockedSheet(e.detail));
   player.on('end', () => toast('No hay más canciones en la cola'));
   store.on('change', (e) => { if (e.detail === 'favs') { paintFav(); markSaved(); } });

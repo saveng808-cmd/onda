@@ -3,7 +3,7 @@ import { h, icon, iconButton, art, eq, clock, span, toast, sheet, askName, ytLog
 import { player } from '../core/player.js';
 import { store } from '../core/store.js';
 import { finder } from '../sources/finder.js';
-import { searchOutside } from './connect.js';
+import { searchOutside, awaySheet } from './connect.js';
 import { youtube, videoId } from '../sources/youtube.js';
 import { LIKED } from './places.js';
 
@@ -86,6 +86,7 @@ export function trackMenu(track, ctx = {}) {
       !track.live && item('next', 'Poner a continuación', () => { player.addNext(track); toast('Sonará a continuación'); }),
       !track.live && item('queue', 'Añadir a la cola', () => { player.addLast(track); toast('Añadida a la cola'); }),
       (track.want || track.src === 'find') && item('swap', 'Elegir otra versión', () => chooseVersion(track)),
+      track.src === 'youtube' && item('moon', 'Oírla con la pantalla apagada', () => awaySheet(track)),
       (ctx.extra ?? []).map((x) => item(x.icon, x.label, x.run)),
       track.src === 'audius' && track.artistRef && item('person', 'Ir al artista', () => go(link('artista', track.artistRef))),
       track.src === 'archive' && track.albumRef && item('disc', track.concert ? 'Ir al concierto' : 'Ir al disco', () => go(link('disco', track.albumRef))),

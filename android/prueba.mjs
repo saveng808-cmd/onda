@@ -215,6 +215,29 @@ for (const [name, code] of [
   sh('input keyevent 224; wm dismiss-keyguard');
   await wait(2);
 }
+
+// ---------- Un vídeo y se apaga la pantalla: sigue lo que sí puede sonar ----------
+// Aquí YouTube no se deja ver: basta con que la app crea que el vídeo está a punto de sonar.
+const VIDEOS = "const { yt } = await import('/onda/js/core/yt.js'); yt.load = async () => {}; const videos = ['SAD!', ...Array.from({ length: 12 }, (_, i) => `No existe ${i}`)].map((t, i) => ({ id: `youtube:prueba${i}`, src: 'youtube', ref: `prueba${i}`, title: `XXXTENTACION - ${t}`, artist: 'XXXTENTACION', dur: 0 }));";
+const running = () => /isForeground=true/.test(sh(`dumpsys activity services ${APP}`));
+await web.run(`${VIDEOS} const { audius } = await import('/onda/js/sources/audius.js'); player.playFrom([...videos, ...(await audius.trending('House', 5))]);`);
+await until(() => !running(), 15);
+check('con un vídeo no hay nada en segundo plano', !running() && !sounding());
+sh('input keyevent 223');
+await wait(20);
+check('del vídeo pasa a la siguiente que puede sonar', sounding() && session().state === 3 && running(), session().title);
+sh('input keyevent 224; wm dismiss-keyguard');
+await wait(2);
+check('al volver lo cuenta y deja volver al vídeo', await web.run("return document.getElementById('toast').textContent.includes('Volver') && player.state.track.src === 'audius'"));
+shot('8-relevo');
+const alive = pid();
+await web.run(`${VIDEOS} player.playFrom(videos);`);
+await until(() => !running(), 15);
+sh('input keyevent 223');
+await wait(15);
+check('si solo hay vídeos, se queda en pausa', pid() === alive && !sounding() && await web.run("return player.state.status === 'paused' && player.state.track.ref === 'prueba0'"));
+sh('input keyevent 224; wm dismiss-keyguard');
+check('y al volver no queda nada en segundo plano', !!(await until(() => !running(), 10)) && pid() === alive);
 }
 
 // ---------- Cuenta de Google y enlace compartido desde otra app ----------

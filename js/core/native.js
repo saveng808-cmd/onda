@@ -65,7 +65,7 @@ const ACTIONS = {
 function sendTrack() {
   const t = player.state.track;
   if (!t) return;
-  send({ type: 'track', title: t.title, artist: t.artist || 'Onda', album: t.album || '', art: t.concert ? '' : t.artBig || t.art || '', live: !!t.live, video: t.src === 'youtube' });
+  send({ type: 'track', title: t.title, artist: t.artist || 'Onda', album: t.album || '', art: t.concert ? '' : t.artBig || t.art || '', live: !!t.live, video: t.src === 'youtube' && !player.state.away });
   sendState();
 }
 

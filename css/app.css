@@ -60,7 +60,7 @@ h3 { font-size: 15px; font-weight: 700; }
 .empty { padding: 44px 12px; text-align: center; color: var(--ink2); max-width: 36ch; margin-inline: auto; }
 .empty b { display: block; color: var(--ink); font-size: 20px; font-weight: 800; letter-spacing: -.02em; margin-bottom: 8px; }
 .with-logo { display: flex; align-items: center; gap: 8px; }
-.with-logo .yt-logo { width: 24px; height: 24px; }
+.with-logo .yt-logo, .picks .yt-logo { width: 24px; height: 24px; }
 
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .chips::-webkit-scrollbar, .shelf::-webkit-scrollbar { display: none; }
@@ -354,7 +354,7 @@ code { font-size: 14px; background: var(--card2); padding: 2px 6px; border-radiu
 /* ---- Avisos ---- */
 #toast { position: fixed; inset: auto 0 calc(var(--tabs) + var(--mini) + var(--safe-b) + 18px); margin: 0 auto; width: max-content; max-width: calc(100vw - 32px); border: 0; padding: 0 18px; min-height: 46px; display: none; align-items: center; gap: 16px; background: #fff; color: #15151a; border-radius: 8px; font-size: 15px; font-weight: 600; z-index: 30; box-shadow: 0 8px 30px rgb(0 0 0 / .5); }
 #toast.on { display: flex; }
-#toast button { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; min-height: 46px; }
+#toast button { flex: none; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; min-height: 46px; }
 noscript { display: block; padding: 40px var(--pad); }
 
 @media (max-height: 640px) { .np-title { font-size: 20px; -webkit-line-clamp: 1; } .np-info { padding-top: 10px; } .deck .play { width: 60px; height: 60px; } .deck { padding: 2px 0; } }

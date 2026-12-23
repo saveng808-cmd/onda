@@ -5,7 +5,7 @@ import { yt, explainYt } from './yt.js';
 import { streamUrl } from '../sources/audius.js';
 import { radio } from '../sources/radio.js';
 import { local } from '../sources/local.js';
-import { finder } from '../sources/finder.js';
+import { finder, wantOf } from '../sources/finder.js';
 
 const bus = new EventTarget();
 const audio = new Audio();
@@ -17,6 +17,7 @@ const state = {
   status: 'paused', // paused | loading | playing | error
   time: store.position(),
   dur: q.current?.track.dur ?? 0,
+  away: false, // el vídeo de la canción actual no se ve: se le busca relevo
 };
 
 let token = 0;       // descarta respuestas de canciones que ya no suenan
@@ -27,11 +28,13 @@ let seekOnLoad = 0;
 let objectUrl = null;
 let savedAt = 0;
 let tapped = false;          // la ha elegido el usuario, no ha llegado sola
-let firstSkipped = null;     // primera que se saltó con la pantalla apagada
-const videoOnly = new Set(); // importadas que no están en las fuentes libres
+let relaying = false;        // buscando con qué seguir fuera de la pantalla
+let left = null;             // el vídeo que se dejó al salir, para contarlo a la vuelta
+let going = 0;               // cuándo se tocó algo que se abre fuera de Onda
 
 const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
 const isYt = () => state.track?.src === 'youtube';
+const busy = () => state.status === 'playing' || state.status === 'loading';
 
 function setStatus(status) {
   if (state.status === status) return;
@@ -55,8 +58,13 @@ async function sourceUrl(track) {
   return track.url;
 }
 
+/** Un vídeo, o una importada que podría estar solo en vídeo. */
+const needsScreen = (t) => t.src === 'youtube' || t.src === 'find';
+
 async function load(track, { at = 0 } = {}) {
+  if (document.hidden && needsScreen(track)) return relay(at);
   const mine = ++token;
+  relaying = state.away = false;
   loaded = true;
   retried = false;
   Object.assign(state, { track, time: at, dur: track.dur || 0 });
@@ -82,10 +90,10 @@ async function load(track, { at = 0 } = {}) {
 async function lookFor(track, mine, at) {
   clearAudio();
   yt.stop();
-  const video = !document.hidden;
   let real = null;
-  try { real = await finder.find(track, { video }); } catch (e) {
+  try { real = await finder.find(track); } catch (e) {
     if (mine !== token) return;
+    if (document.hidden) return void relay(at);
     if (!e.needsAccount || !tapped) return fail(e.message);
     loaded = false;
     setStatus('paused');
@@ -93,12 +101,52 @@ async function lookFor(track, mine, at) {
   }
   if (mine !== token) return;
   if (real) { swap(track.id, real); return void load(real, { at }); }
-  if (video) return fail(`No encuentro «${track.title}».`);
-  // Con la pantalla apagada solo valen las fuentes libres: se pasa a la siguiente.
-  videoOnly.add(track.id);
-  firstSkipped ??= q.current;
-  const entry = nextPlayable();
-  if (entry) load(entry.track);
+  fail(`No encuentro «${track.title}».`);
+}
+
+/**
+ * Fuera de la pantalla YouTube no puede sonar. Se sigue con la primera de la cola que sí: la misma
+ * canción, si está en tus MP3 o en Audius, o una de las siguientes. Si no hay ninguna, se queda en pausa.
+ */
+async function relay(at = 0) {
+  const mine = ++token;
+  const first = q.current;
+  const kept = loaded && isYt() && state.track === first.track;
+  relaying = true;
+  if (kept) yt.pause(); else { yt.stop(); clearAudio(); }
+  Object.assign(state, { track: first.track, time: at, dur: first.track.dur || (kept ? state.dur : 0) });
+  setStatus('loading');
+  // Si tarda, la app Android tiene que saberlo ya: solo deja empezar a sonar nada más salir.
+  const slow = setTimeout(() => { if (mine === token) { state.away = true; emit('track'); } }, 300);
+  const order = [...q.items.slice(q.index), ...(q.repeat === 'off' ? [] : q.items.slice(0, q.index))];
+  for (let i = 0, n = 1; i < order.length; i += n, n = 6) {
+    const some = order.slice(i, i + n);
+    const real = await Promise.all(some.map((e) => (needsScreen(e.track) ? finder.free(wantOf(e.track)).catch(() => null) : e.track)));
+    if (mine !== token) return void clearTimeout(slow);
+    if (!document.hidden) { clearTimeout(slow); return void load(first.track, { at }); } // ya ha vuelto
+    const k = real.findIndex(Boolean);
+    if (k < 0) continue;
+    clearTimeout(slow);
+    const same = some[k] === first;
+    leave(first, at, real[k], same);
+    q.jump(some[k].qid);
+    if (some[k].track.src === 'find') swap(some[k].track.id, real[k]);
+    some[k].track = real[k]; // un vídeo solo se cambia en la cola: en tus listas sigue igual
+    saveQueue();
+    return void load(real[k], { at: same && !(real[k].dur && at > real[k].dur - 5) ? at : 0 });
+  }
+  clearTimeout(slow);
+  relaying = false;
+  loaded = kept;
+  leave(first, at, null, false);
+  setStatus('paused');
+  emit('track');
+}
+
+/** Apunta qué vídeo se dejó. Si van varios, cuenta el primero que se quedó sin sonar. */
+function leave({ track, qid }, at, now, same) {
+  if (!left || left.same) left = { track, qid, at, same };
+  left.now = now;
 }
 
 function swap(id, real) {
@@ -133,51 +181,24 @@ function fail(message) {
 
 function played() {
   fails = 0;
-  firstSkipped = null;
   setStatus('playing');
+  if (isYt()) finder.free(wantOf(state.track)).catch(() => {}); // por si luego se apaga la pantalla
   if (store.history[0]?.id !== state.track.id) store.addHistory(state.track);
 }
 
 function finished() {
   tapped = false;
-  const entry = nextPlayable({ auto: true });
+  const entry = q.next({ auto: true });
+  saveQueue();
   if (entry) return void load(entry.track);
   setTime(0);
   loaded = false;
   setStatus('paused');
 }
 
-const needsScreen = (t) => t.src === 'youtube' || (t.src === 'find' && videoOnly.has(t.id));
-
-/** Con la pantalla apagada YouTube no puede sonar: se salta a lo siguiente que sí. */
-function nextPlayable(opts) {
-  let entry = q.next(opts);
-  if (document.hidden) {
-    for (let i = 0; entry && needsScreen(entry.track) && i < q.items.length; i++) {
-      firstSkipped ??= entry;
-      entry = q.next();
-    }
-    if (firstSkipped && (!entry || needsScreen(entry.track))) {
-      // Solo quedan vídeos: se deja el primero preparado para cuando mires el móvil.
-      entry = null;
-      token++;
-      loaded = false;
-      q.jump(firstSkipped.qid);
-      Object.assign(state, { track: firstSkipped.track, time: 0, dur: 0 });
-      firstSkipped = null;
-      yt.stop();
-      clearAudio();
-      setStatus('paused');
-      emit('track');
-    }
-  }
-  saveQueue();
-  return entry;
-}
-
 audio.addEventListener('playing', () => !isYt() && played());
 audio.addEventListener('waiting', () => !isYt() && setStatus('loading'));
-audio.addEventListener('pause', () => { if (!isYt() && !audio.ended && state.status !== 'error') setStatus('paused'); });
+audio.addEventListener('pause', () => { if (!isYt() && !relaying && !audio.ended && state.status !== 'error') setStatus('paused'); });
 audio.addEventListener('ended', () => !isYt() && finished());
 audio.addEventListener('timeupdate', () => {
   if (isYt() || seekOnLoad || !audio.hasAttribute('src')) return;
@@ -206,10 +227,14 @@ audio.addEventListener('error', () => {
   fail(state.track.live ? 'La emisora no responde ahora mismo.' : `No se puede reproducir «${state.track.title}».`);
 });
 
-yt.hooks.status = (s) => (s === 'playing' ? played() : setStatus(s));
+yt.hooks.status = (s) => {
+  if (relaying) return;
+  if (s === 'playing' && document.hidden) return yt.pause();
+  if (s === 'playing') played(); else setStatus(s);
+};
 yt.hooks.time = (t, d) => setTime(t, d);
 yt.hooks.end = finished;
-yt.hooks.error = (code) => fail(explainYt(code));
+yt.hooks.error = (code) => relaying || fail(explainYt(code));
 
 // --- Controles de la pantalla de bloqueo y los auriculares ---
 function setMediaInfo(track) {
@@ -240,8 +265,18 @@ if ('mediaSession' in navigator) {
   }
 }
 
-document.addEventListener('visibilitychange', () => { if (document.hidden && isYt()) yt.pause(); });
-addEventListener('pagehide', () => { store.savePosition(state.track?.live ? 0 : state.time); store.saveQueue(q); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    if (state.away) { state.away = false; emit('track'); }
+    if (left) emit('back', left);
+    left = null;
+  } else if (isYt()) {
+    // Si ha salido a abrir otra cosa, o se está cerrando, no toca seguir con otra canción.
+    if (busy() && Date.now() - going > 4000) relay(state.time); else yt.pause();
+  }
+});
+addEventListener('click', (e) => { if (e.target.closest?.('a[target="_blank"], input[type="file"]')) going = Date.now(); }, true);
+addEventListener('pagehide', () => { going = Date.now(); store.savePosition(state.track?.live ? 0 : state.time); store.saveQueue(q); });
 
 function enqueue(how, tracks) {
   const empty = !state.track;
@@ -262,7 +297,7 @@ export const player = {
     const context = from && { key: from.key, name: from.name };
     if (from?.place) store.visit(from.place);
     fails = 0;
-    firstSkipped = null;
+    left = null;
     tapped = true;
     const entry = q.set(tracks, start, context);
     saveQueue();
@@ -279,19 +314,22 @@ export const player = {
     tapped = true;
     // Una emisora en pausa se vuelve a conectar para seguir en directo.
     if (!loaded || state.status === 'error' || state.track.live) return void load(state.track, { at: state.track.live ? 0 : state.time });
+    if (isYt() && document.hidden) return void relay(state.time);
     if (isYt()) { emit('reveal'); yt.play(); } // primero a la vista, luego suena
     else audio.play().catch(() => {});
   },
   pause() {
+    if (relaying) { token++; relaying = false; loaded = false; }
     if (isYt()) yt.pause();
     else audio.pause();
     setStatus('paused');
   },
-  toggle() { if (state.status === 'playing' || state.status === 'loading') this.pause(); else this.play(); },
+  toggle() { if (busy()) this.pause(); else this.play(); },
 
   next() {
     tapped = false;
-    const entry = nextPlayable();
+    const entry = q.next();
+    saveQueue();
     if (entry) load(entry.track);
     else if (!document.hidden) emit('end');
   },
@@ -306,6 +344,15 @@ export const player = {
     const entry = q.jump(qid);
     saveQueue();
     if (entry) load(entry.track);
+  },
+  /** Vuelve al vídeo que se dejó al salir, por donde iba. */
+  resume({ qid, track, at }) {
+    const entry = q.jump(qid);
+    if (!entry) return this.playFrom([track]);
+    tapped = true;
+    entry.track = track;
+    saveQueue();
+    load(track, { at });
   },
   seek(s) {
     if (state.track?.live || !state.dur) return;
