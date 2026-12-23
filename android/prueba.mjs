@@ -17,7 +17,8 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'BIEN ' : 'FALLA'} ${name}${detail === '' ? '' : `: ${detail}`}`);
 }
 async function until(fn, seconds, every = 1) {
-  for (let t = 0; t < seconds; t += every) {
+  const end = Date.now() + Math.max(seconds, 20) * 2000; // aunque cada intento tarde, esto se acaba
+  for (let t = 0; t < seconds && Date.now() < end; t += every) {
     try { const v = await fn(); if (v) return v; } catch { /* aún no */ }
     await wait(every);
   }
@@ -42,6 +43,9 @@ process.on('uncaughtException', (e) => {
 setTimeout(() => { console.log('FALLA la prueba lleva 8 minutos: se corta'); process.exit(1); }, 8 * 60 * 1000).unref();
 const pid = () => sh(`pidof ${APP} || true`).trim();
 const launch = () => sh(`am start -W -n ${APP}/.MainActivity`);
+
+/** Al quitar o poner una app, Android lo va contando a las demás, y si se abre antes de que acabe la reinicia. */
+const settle = async () => { try { sh('am wait-for-broadcast-idle'); } catch { /* sigue ocupado: ya se ha esperado un minuto */ } await wait(5); };
 
 /** Lo que Android cree que está sonando. */
 function session() {
@@ -110,11 +114,13 @@ if (PART === 'fuentes') {
   check('la APK final se abre y no se cierra', !!pid());
   shot('1-apk-final');
   adb('uninstall', APP);
+  await settle();
 }
 
 // ---------- 2. Suena y se conecta con la web ----------
 adb('logcat', '-c');
 adb('install', '-r', 'onda-prueba.apk');
+await settle();
 launch();
 await until(pid, 20);
 let web = await page();
@@ -216,10 +222,14 @@ if (PART === 'fuentes') {
   check('la app dice su versión y ofrece Google', await web.run("const { native } = await import('/onda/js/core/native.js'); return native.google === true && native.version > 0"));
   // Aquí no hay ninguna cuenta: basta con que Google conteste o enseñe su pantalla.
   await web.run("const { native } = await import('/onda/js/core/native.js'); window.entry = ''; native.auth({ ask: true }).then(() => { entry = 'dentro'; }, (e) => { entry = e.message; })");
-  await wait(10);
-  const top = sh('dumpsys activity activities').match(/topResumedActivity=.*/)?.[0] ?? '';
+  let top = '', said = '';
+  await until(async () => {
+    top = sh('dumpsys activity activities').match(/topResumedActivity=.*/)?.[0] ?? '';
+    said = await web.run('return entry');
+    return said || /com\.google/.test(top);
+  }, 40, 2);
+  await wait(3);
   shot('8-google');
-  const said = await web.run('return entry');
   check('entrar con Google responde', !!pid() && (!!said || /com\.google/.test(top)), said || top);
   if (!top.includes(APP)) { sh('input keyevent 4'); await wait(3); launch(); await wait(2); }
   console.log('Al volver sin entrar:', (await web.run('return entry')) || 'sigue esperando');
