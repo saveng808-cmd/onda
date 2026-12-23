@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>Prueba sin conexión</title>
+<p id="out">probando…</p>
+<script type="module">
+// Comprueba que la app queda guardada entera y que todos los archivos de js/ están en la lista.
+const out = document.getElementById('out');
+try {
+  const reg = await navigator.serviceWorker.register('../sw.js', { scope: '../' });
+  await new Promise((ok, no) => { const w = reg.active ? null : reg.installing || reg.waiting; if (!w) return ok(); w.onstatechange = () => { if (w.state === 'activated') ok(); if (w.state === 'redundant') no(new Error('la instalación ha fallado')); }; setTimeout(() => no(new Error('tarda demasiado')), 8000); });
+  const name = (await caches.keys()).find((k) => k.startsWith('onda-'));
+  const have = new Set((await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname));
+  const base = new URL('../', location.href).pathname;
+  const missing = [];
+  const seen = new Set();
+  const walk = async (url) => {
+    if (seen.has(url)) return; seen.add(url);
+    if (!have.has(new URL(url).pathname)) missing.push(new URL(url).pathname.replace(base, ''));
+    const code = await (await fetch(url)).text();
+    for (const m of code.matchAll(/from '(\.[^']+)'/g)) await walk(new URL(m[1], url).href);
+  };
+  await walk(new URL('../js/main.js', location.href).href);
+  out.textContent = missing.length ? `FALTAN en sw.js: ${missing.join(', ')}` : `BIEN: ${have.size} archivos guardados, ${seen.size} módulos`;
+} catch (e) { out.textContent = `FALLA: ${e.message}`; }
+document.title = out.textContent;
+</script>
+</html>

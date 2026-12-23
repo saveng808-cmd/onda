@@ -1,0 +1,23 @@
+{
+  "name": "Onda",
+  "short_name": "Onda",
+  "description": "Música libre, radios y tus MP3 en un solo reproductor.",
+  "lang": "es",
+  "id": "./",
+  "start_url": "./#/inicio",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#dfe2e3",
+  "theme_color": "#dfe2e3",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Buscar", "url": "./#/buscar" },
+    { "name": "Mis MP3", "url": "./#/biblioteca/mp3" }
+  ]
+}

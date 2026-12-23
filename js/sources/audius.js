@@ -1,0 +1,54 @@
+// Audius: canciones completas publicadas por sus artistas. https://docs.audius.org
+import { getJson, httpsOnly } from '../core/net.js';
+
+const API = 'https://api.audius.co/v1';
+const call = async (path, params = {}) => {
+  const qs = new URLSearchParams({ ...params, app_name: 'Onda' });
+  return (await getJson(`${API}${path}?${qs}`)).data ?? [];
+};
+
+const link = (path) => (path ? httpsOnly(`https://audius.co${path.startsWith('/') ? '' : '/'}${path}`) : null);
+
+function images(set) {
+  const main = httpsOnly(set?.['480x480'] ?? set?.['150x150']);
+  let spare = null;
+  try {
+    if (main && set.mirrors?.[0]) spare = httpsOnly(set.mirrors[0].replace(/\/$/, '') + new URL(main).pathname);
+  } catch { /* sin espejo */ }
+  return { art: main, art2: spare };
+}
+
+export function toTrack(t) {
+  if (!t?.id || t.is_delete || t.is_unlisted || t.is_stream_gated) return null;
+  if (t.is_streamable === false || t.is_available === false || t.access?.stream === false) return null;
+  return {
+    id: `audius:${t.id}`, src: 'audius', ref: t.id,
+    title: t.title, artist: t.user?.name ?? '', artistRef: t.user?.id,
+    dur: t.duration || 0, link: link(t.permalink), ...images(t.artwork),
+  };
+}
+
+const toArtist = (u) => ({ kind: 'artist', ref: u.id, name: u.name || u.handle, count: u.track_count || 0, link: link(u.handle), bio: u.bio || '', ...images(u.profile_picture) });
+const toAlbum = (p) => ({
+  kind: 'audius-album', ref: p.id, title: p.playlist_name, artist: p.user?.name ?? '', artistRef: p.user?.id,
+  note: p.is_album ? 'Álbum' : 'Lista', count: p.track_count ?? 0, link: link(p.permalink), ...images(p.artwork),
+});
+
+export const streamUrl = (ref) => `${API}/tracks/${encodeURIComponent(ref)}/stream?app_name=Onda`;
+
+export const audius = {
+  search: async (query, limit = 25) => (await call('/tracks/search', { query, limit })).map(toTrack).filter(Boolean),
+  searchArtists: async (query, limit = 8) => (await call('/users/search', { query, limit })).filter((u) => u.track_count > 0 && !u.is_deactivated).map(toArtist),
+  searchAlbums: async (query, limit = 10) => (await call('/playlists/search', { query, limit })).filter((p) => p.track_count > 0).map(toAlbum),
+  trending: async (genre, limit = 30) => (await call('/tracks/trending', { limit, time: 'week', ...(genre && { genre }) })).map(toTrack).filter(Boolean),
+  async artist(ref) {
+    const id = encodeURIComponent(ref);
+    const [user, tracks] = await Promise.all([call(`/users/${id}`), call(`/users/${id}/tracks`, { limit: 50, sort: 'plays' })]);
+    return { ...toArtist(Array.isArray(user) ? user[0] : user), tracks: tracks.map(toTrack).filter(Boolean) };
+  },
+  async album(ref) {
+    const id = encodeURIComponent(ref);
+    const [pl, tracks] = await Promise.all([call(`/playlists/${id}`), call(`/playlists/${id}/tracks`)]);
+    return { ...toAlbum(Array.isArray(pl) ? pl[0] : pl), tracks: tracks.map(toTrack).filter(Boolean) };
+  },
+};

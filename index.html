@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Onda</title>
+<meta name="description" content="Música libre, radios y tus MP3 en un solo reproductor.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: data:; media-src https: blob:; connect-src 'self' https:; frame-src https://www.youtube.com; object-src 'none'; base-uri 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#dfe2e3">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Onda">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="css/app.css">
+<script src="js/theme.js"></script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<main id="view" tabindex="-1"></main>
+
+<footer id="dock">
+  <div id="mini" hidden></div>
+  <nav id="tabs" aria-label="Secciones"></nav>
+</footer>
+
+<section id="player" aria-label="Reproductor" inert></section>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>Onda necesita JavaScript para funcionar.</noscript>
+</body>
+</html>
