@@ -295,6 +295,17 @@ if (PART === 'fuentes') {
     const got = await until(() => web.run('return got'), 15);
     check(`el perfil de ${p} llega a Onda`, got === want && !!(await gone()), got);
   }
+  // Todas las canciones de alguien: se toca una en su página y llega la lista entera.
+  await search("window.got = ''; c.pickSongs({ handle: 'saven808' }, 'Saven808').then((l) => { got = l?.list ?? 'nada'; })");
+  await until(() => open(OTHER), 30);
+  await wait(12);
+  shot('8-canciones');
+  sh('input tap 400 1226'); // la primera, si la página sale como siempre
+  const real = await until(() => web.run('return got'), 10);
+  console.log('  con un toque de verdad:', real || 'no ha acertado');
+  if (!real) await tap("history.pushState({}, '', '/watch?v=cefKY5O9t5I&list=OLAK5uy_lVhS_U-Hjq_xlgwkJnjzequu7TzLRM2Ng')", '8-canciones-2');
+  const all = await until(() => web.run('return got'), 15);
+  check('tocar una canción trae la lista con todas', /^OLAK5uy_/.test(all || '') && !!(await gone()), all || '');
   // El asistente entero: se salta YouTube, se elige Spotify y con ese salen los demás.
   await web.run("for (const d of document.querySelectorAll('dialog[open]')) d.close(); const { store } = await import('/onda/js/core/store.js'); const { editProfile } = await import('/onda/js/ui/profile.js'); const p = store.createProfile('Rosalía'); window.artist = p.id; location.hash = '#/perfil/' + p.id; await new Promise((ok) => setTimeout(ok, 1500)); editProfile(p.id)");
   await wait(4);

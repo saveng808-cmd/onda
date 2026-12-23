@@ -5,7 +5,7 @@ import { cleanTrack, cleanPlace, cleanProfile } from '../js/core/store.js';
 import { fromSpotifyJson, fromCsv, fromText, readLists, sameSong } from '../js/core/lists.js';
 import { toFind, wantOf } from '../js/sources/finder.js';
 import { httpsOnly } from '../js/core/net.js';
-import { readLink, isArtist, idOf, PROFILE, FINDERS } from '../js/core/links.js';
+import { readLink, isArtist, idOf, PROFILE, SONGS, isSongs, FINDERS } from '../js/core/links.js';
 import { profileTracks } from '../js/sources/profiles.js';
 import { linksOf, linksOfClaims, cleanCatalog, songKey, videoKeys } from '../js/sources/artists.js';
 import { toTrack as fromAudius } from '../js/sources/audius.js';
@@ -252,11 +252,22 @@ await test('el catálogo no repite canciones ni cuenta lo que no lo es', () => {
 });
 await test('un artista enseña lo de su canal y lo que falta de su catálogo', () => {
   const p = cleanProfile({ id: 'abc123', name: 'X', readAt: Date.now(), videos: [['M7lc1UVf-VE', 'X - Uno (Audio)', 'X']], songs: [['uno', 'X', 100], ['Dos', 'X, Y', 90], ['Tres', 'X', 80, 'GX8Hg6kWQYI'], ['Cuatro', 'X', 70]] });
-  const { videos, rest } = profileTracks(p, [{ title: 'Cuatro' }]);
-  same([videos.map((t) => t.id), rest.map((t) => [t.id, t.title])], [['youtube:M7lc1UVf-VE'], [['youtube:GX8Hg6kWQYI', 'Tres'], ['find:x, y|dos', 'Dos']]]);
+  const { songs, videos, rest } = profileTracks(p, [{ title: 'Cuatro' }]);
+  same([songs.length, videos.map((t) => t.id), rest.map((t) => [t.id, t.title])], [0, ['youtube:M7lc1UVf-VE'], [['youtube:GX8Hg6kWQYI', 'Tres'], ['find:x, y|dos', 'Dos']]]);
   same(cleanTrack(rest[1]).id, 'find:x, y|dos');
 });
 
+await test('separa sus canciones, sus videoclips y los demás vídeos', () => {
+  const v = (n, title, artist, song) => [`video${String(n).padStart(6, '0')}`, title, artist, ...(song ? [1] : [])];
+  const p = cleanProfile({ id: 'abc123', name: 'Saven808', readAt: Date.now(), videos: [v(1, 'SAVEN808 - ANA', 'saven808'), v(2, 'fendi (voicemail)', 'saven808'), v(3, 'Ana', 'Saven808', 1), v(4, 'Ana', 'Saven808', 1), v(5, 'SSJ2TRUNKS (feat. Manx)', 'Saven808', 1), v(6, 'SAVEN808 & MANX - SSJ2 TRUNKS . (PROD BY X)', 'saven808'), v(7, 'Saven808', 'Saven808', 1)], songs: [['Ana', 'Saven808', 1], ['Otra', 'Saven808', 1]] });
+  const got = profileTracks(p);
+  same(['songs', 'videos', 'clips', 'rest'].map((k) => got[k].map((t) => t.title)), [['Ana', 'SSJ2TRUNKS (feat. Manx)', 'Saven808'], ['fendi (voicemail)'], ['SAVEN808 - ANA', 'SAVEN808 & MANX - SSJ2 TRUNKS . (PROD BY X)'], ['Otra']]);
+});
+await test('reconoce la lista con todas las canciones de un artista', () => {
+  const list = 'OLAK5uy_lVhS_U-Hjq_xlgwkJnjzequu7TzLRM2Ng';
+  for (const u of [`https://music.youtube.com/watch?v=cefKY5O9t5I&list=${list}`, `https://music.youtube.com/playlist?list=${list}`, `https://music.youtube.com/watch?list=${list}&v=cefKY5O9t5I`]) same([new RegExp(SONGS).test(u), isSongs(readLink(u)), readLink(u).url], [true, true, `https://www.youtube.com/playlist?list=${list}`], u);
+  for (const u of ['https://music.youtube.com/@saven808', 'https://music.youtube.com/watch?v=cefKY5O9t5I', 'https://music.youtube.com/watch?v=cefKY5O9t5I&list=RDAMVMcefKY5O9t5I', `https://music.youtube.com/channel/${UC}`]) same([new RegExp(SONGS).test(u), isSongs(readLink(u))], [false, false], u);
+});
 await test('en Spotify se busca el nombre, en el móvil y en el ordenador', () => {
   const { url } = FINDERS.spotify;
   same([url('Rosalía', 'Linux; Android 15 Mobile Safari'), url('Rosalía', 'Windows NT 10.0')], ['https://open.spotify.com/search/artists/Rosal%C3%ADa', 'https://open.spotify.com/search/Rosal%C3%ADa/artists']);

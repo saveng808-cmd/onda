@@ -130,7 +130,7 @@ export const youtube = {
   channelLists: (channel) => [`UULP${channel.slice(2)}`, `UU${channel.slice(2)}`],
   fromSaved: ([id, title, channel], at) => ({ ...toTrack(id, { title: '', channelTitle: '' }), title, artist: channel, ytAt: at }),
 
-  /** Títulos de una tanda de vídeos sin clave. `step(hechos, sinRespuesta)` va avisando. */
+  /** Títulos de una tanda de vídeos sin clave. `step(hechos, sinRespuesta)` va avisando. `song` dice si es la canción del disco y no un vídeo. */
   async titles(ids, step) {
     const out = new Array(ids.length);
     let next = 0;
@@ -143,7 +143,7 @@ export const youtube = {
         step(++done, mute);
       }
     }));
-    return out.filter(Boolean).map((t) => ({ ...t, artist: t.artist.replace(/ - Topic$/, '') }));
+    return out.filter(Boolean).map((t) => ({ ...t, artist: t.artist.replace(/ - Topic$/, ''), song: / - Topic$/.test(t.artist) }));
   },
 
   /** Renueva los títulos guardados hace más de 25 días. */

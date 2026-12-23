@@ -64,7 +64,7 @@ export function cleanPlace(p) {
 
 /**
  * Un artista con sus plataformas. `videos` son los de YouTube, en corto para que quepan muchos:
- * [identificador, título, canal]. `readAt` dice cuándo se leyeron. `songs` es su catálogo según
+ * [identificador, título, canal, 1 si es la canción del disco]. `readAt` dice cuándo se leyeron. `songs` es su catálogo según
  * MusicBrainz (`mbid`): [título, artistas, segundos, vídeo que se eligió]. `songsNext` es por dónde
  * se quedó si no dio tiempo a traerlo entero.
  */
@@ -74,7 +74,7 @@ export function cleanProfile(p) {
   return {
     id: p.id, name: p.name.trim().slice(0, 80), at: Number.isFinite(p.at) ? p.at : Date.now(),
     links: asArray(p.links).map(cleanLink).filter((l) => l && !seen.has(l.url) && seen.add(l.url)).slice(0, 40),
-    videos: asArray(p.videos).filter((v) => Array.isArray(v) && /^[\w-]{11}$/.test(v[0]) && typeof v[1] === 'string').slice(0, 600).map((v) => [v[0], v[1].slice(0, 200), String(v[2] ?? '').slice(0, 100)]),
+    videos: asArray(p.videos).filter((v) => Array.isArray(v) && /^[\w-]{11}$/.test(v[0]) && typeof v[1] === 'string').slice(0, 600).map((v) => [v[0], v[1].slice(0, 200), String(v[2] ?? '').slice(0, 100), ...(v[3] === 1 ? [1] : [])]),
     readAt: Number.isFinite(p.readAt) ? p.readAt : 0,
     songs: asArray(p.songs).filter((s) => Array.isArray(s) && typeof s[0] === 'string' && s[0]).slice(0, 800).map((s) => [s[0].slice(0, 200), String(s[1] ?? '').slice(0, 200), Math.round(Number(s[2])) || 0, ...(/^[\w-]{11}$/.test(s[3] ?? '') ? [s[3]] : [])]),
     songsAt: Number.isFinite(p.songsAt) ? p.songsAt : 0,

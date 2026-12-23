@@ -5,7 +5,7 @@ import { native } from '../core/native.js';
 import { player } from '../core/player.js';
 import { finder, queryOf, wantOf } from '../sources/finder.js';
 import { youtube, videoId } from '../sources/youtube.js';
-import { FINDERS, PROFILE, PLATFORMS, readLink, isArtist } from '../core/links.js';
+import { FINDERS, PROFILE, SONGS, PLATFORMS, readLink, isArtist, isSongs } from '../core/links.js';
 
 function gLogo() {
   const t = document.createElement('template');
@@ -78,7 +78,24 @@ export async function pickProfile(name, p, { skip = '', keep = false } = {}) {
   const got = await native.openPanel({ url: f.url(name), pick: PROFILE[p], hosts: f.hosts, hint: `${PLATFORMS[p]}: toca el perfil de ${name}`, skip, keep });
   if (got.skip) return 'saltar';
   const l = got.url ? readLink(got.url) : null;
-  return isArtist(l) ? l : null;
+  if (isArtist(l)) return l;
+  if (keep) native.closePanel();
+  return null;
+}
+
+/**
+ * Abre la página de un artista en YouTube Music. Al tocar una canción, la dirección lleva la lista
+ * con todas: devuelve el enlace a esa lista, "saltar" o null si se cierra.
+ */
+export async function pickSongs(l, name, { skip = '' } = {}) {
+  const path = l?.handle ? `@${encodeURIComponent(l.handle)}` : l?.channel && `channel/${l.channel}`;
+  const got = await native.openPanel({
+    url: path ? `https://music.youtube.com/${path}` : FINDERS.youtube.url(name), pick: SONGS, hosts: FINDERS.youtube.hosts, skip,
+    hint: path ? 'Toca su primera canción y salen todas' : `Entra en ${name} y toca su primera canción`,
+  });
+  if (got.skip) return 'saltar';
+  const list = got.url ? readLink(got.url) : null;
+  return isSongs(list) ? list : null;
 }
 
 /** Pone el vídeo a la canción que lo esperaba. */

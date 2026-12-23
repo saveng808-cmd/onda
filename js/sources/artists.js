@@ -126,8 +126,10 @@ export const artists = {
   async byLink(l) {
     const id = idOf(l);
     const field = Object.keys(FIELDS).find((f) => FIELDS[f][0] === l.p);
-    if (id && field && !/["|\\]/.test(id)) {
-      const [one] = await people(`haswbstatement:${field}=${id}`, 1).catch(() => []);
+    // De un canal puede saberse solo su @nombre.
+    const is = l.p === 'youtube' && !id && l.handle ? [`P11245=${l.handle}`, `P11245=${l.handle.toLowerCase()}`] : id && field ? [`${field}=${id}`] : [];
+    if (is.length && !/["|\\\s]/.test(is[0])) {
+      const [one] = await people(`haswbstatement:${is.join('|')}`, 1).catch(() => []);
       if (one) return one;
     }
     if (!isArtist(l)) return null;

@@ -4,11 +4,11 @@
 import { h, icon, iconButton, toast, sheet, askName, ytLogo, art } from './dom.js';
 import { page, queueAll, saveAsList, openIn, facts, empty, songs } from './views.js';
 import { link } from './rows.js';
-import { pickProfile, pickVideo } from './connect.js';
+import { pickProfile, pickSongs, pickVideo } from './connect.js';
 import { store } from '../core/store.js';
 import { native } from '../core/native.js';
 import { listIds } from '../core/yt.js';
-import { readLink, PLATFORMS, FINDERS } from '../core/links.js';
+import { readLink, isSongs, PLATFORMS, FINDERS } from '../core/links.js';
 import { audius } from '../sources/audius.js';
 import { youtube } from '../sources/youtube.js';
 import { artists, fold, cleanCatalog } from '../sources/artists.js';
@@ -16,6 +16,8 @@ import { profileTracks, isOld } from '../sources/profiles.js';
 
 const DAY = 24 * 3600 * 1000;
 const MAX = 600;
+/** Tiene su YouTube enlazado, pero no la lista con todas sus canciones. */
+const lacksSongs = (p) => p.links.some((l) => l.p === 'youtube') && !p.links.some(isSongs);
 const goTo = (id, replace) => { const to = link('perfil', id); if (replace) location.replace(to); else location.hash = to; };
 
 // ---------- Página de un artista de Audius ----------
@@ -47,28 +49,39 @@ export function profile(id) {
   }, ({ p, free }) => {
     const pending = isOld(p) && p.links.some((l) => l.channel || l.list || l.video);
     const open = free.flatMap((a) => a.tracks);
-    const { videos, rest } = profileTracks(p, open);
+    const { songs: sung, videos, clips, rest } = profileTracks(p, open);
+    const fromYt = (id, title, tracks, more) => ({ id, title: h('h2', { class: 'with-logo' }, ytLogo(), title), tracks, ...more });
     const groups = [
-      { id: 'yt', title: h('h2', { class: 'with-logo' }, ytLogo(), 'YouTube'), tracks: videos },
+      fromYt('songs', 'Canciones', sung),
+      fromYt('yt', sung.length ? 'Otros vídeos' : 'YouTube', videos),
       { id: 'audius', title: h('h2', null, 'Audius'), note: 'Suenan también con la pantalla apagada.', tracks: open },
+      fromYt('clips', 'Videoclips', clips, { alone: true }),
       { id: 'rest', title: h('h2', null, 'El resto de su catálogo'), note: 'La primera vez eliges su vídeo en YouTube. Después se queda guardado.', tracks: rest, alone: true },
     ].filter((g) => g.tracks.length);
-    const face = free.find((a) => a.art) ?? (videos[0] && { art: videos[0].art, artBig: `https://i.ytimg.com/vi/${videos[0].ref}/maxresdefault.jpg` });
-    const all = [...videos, ...open];
+    const [cover] = [...sung, ...videos];
+    const face = free.find((a) => a.art) ?? (cover && { art: cover.art, artBig: `https://i.ytimg.com/vi/${cover.ref}/maxresdefault.jpg` });
+    const all = [...sung, ...videos, ...open];
     const total = all.length + rest.length;
     const find = native.panel && h('button', { type: 'button', class: 'chip-link', onclick: () => addSong(id) }, ytLogo(), 'Añadir una canción');
     const edit = () => editProfile(id);
+    const lacks = lacksSongs(p);
+    const bring = () => editProfile(id, { songs: true });
+    const linked = p.links.filter((l) => !l.list && !l.video);
     return {
       title: p.name, item: { name: p.name, art: face?.art, art2: face?.art2, artBig: face?.artBig }, photo: !!face, tracks: all, groups, label: 'Artista', foot: free.find((a) => a.bio)?.bio,
-      lines: [facts(total && songs(total), p.links.length && `${p.links.length} ${p.links.length === 1 ? 'enlace' : 'enlaces'}`)],
+      lines: [facts(total && songs(total), linked.length && `${linked.length} ${linked.length === 1 ? 'enlace' : 'enlaces'}`)],
       actions: h('button', { type: 'button', class: 'btn follow', onclick: edit }, 'Sus perfiles'),
-      links: h('div', { class: 'links' }, pending ? h('button', { type: 'button', class: 'chip-link', onclick: () => editProfile(id, { read: true }) }, icon('refresh'), 'Leer su YouTube') : '', find, p.links.filter((l) => !l.list && !l.video).map((l) => h('a', { class: 'chip-link', href: l.url, target: '_blank', rel: 'noopener' }, l.p === 'web' ? new URL(l.url).hostname.replace(/^www\./, '') : PLATFORMS[l.p], icon('out')))),
+      links: h('div', { class: 'links' }, pending ? h('button', { type: 'button', class: 'chip-link', onclick: () => editProfile(id, { read: true }) }, icon('refresh'), 'Leer su YouTube') : '',
+        lacks && total > 0 && native.panel && h('button', { type: 'button', class: 'chip-link', onclick: bring }, ytLogo(), 'Traer todas sus canciones'), find, linked.map((l) => h('a', { class: 'chip-link', href: l.url, target: '_blank', rel: 'noopener' }, l.p === 'web' ? new URL(l.url).hostname.replace(/^www\./, '') : PLATFORMS[l.p], icon('out')))),
       menu: [queueAll(all), saveAsList(p.name, all), p.links.some((l) => l.p === 'youtube') && { icon: 'refresh', label: 'Traer lo nuevo de YouTube', run: () => editProfile(id, { read: true }) },
         { icon: 'pencil', label: 'Cambiar nombre', run: () => askName('Nombre del artista', p.name, (n) => store.patchProfile(id, { name: n }), 'Nombre del artista') },
         { icon: 'trash', label: 'Borrar perfil', run: () => { const undo = store.deleteProfile(id); history.back(); toast('Perfil borrado', { label: 'Deshacer', run: undo }); } }],
-      empty: pending
-        ? h('div', { class: 'empty' }, h('b', null, 'Falta leer su YouTube'), 'Sus canciones se vuelven a leer cada mes, como pide YouTube.', h('div', { class: 'btns center' }, h('button', { type: 'button', class: 'btn solid', onclick: () => editProfile(id, { read: true }) }, 'Leer su canal')))
-        : h('div', { class: 'empty' }, h('b', null, 'Aún no hay canciones'), 'Enlaza su canal de YouTube y aparecerán aquí.', h('div', { class: 'btns center' }, h('button', { type: 'button', class: 'btn solid', onclick: edit }, 'Buscar sus perfiles'))),
+      empty: pending && (p.videos.length || !lacks || !native.panel)
+        ? h('div', { class: 'empty' }, h('b', null, 'Falta leer su YouTube'), p.readAt ? 'Sus canciones se vuelven a leer cada mes, como pide YouTube.' : 'YouTube está enlazado, pero aún no ha dado sus canciones.', h('div', { class: 'btns center' }, h('button', { type: 'button', class: 'btn solid', onclick: () => editProfile(id, { read: true }) }, 'Leer sus canciones')))
+        : lacks
+          ? h('div', { class: 'empty' }, h('b', null, 'Falta un toque'), native.panel ? 'Abre su página de YouTube Music y toca su primera canción. Onda trae todas las demás.' : 'En YouTube Music, abre su página, toca «Mostrar todo» en sus canciones y pega aquí el enlace de esa lista.',
+            h('div', { class: 'btns center' }, h('button', { type: 'button', class: 'btn solid', onclick: native.panel ? bring : edit }, native.panel ? 'Traer sus canciones' : 'Pegar el enlace')))
+          : h('div', { class: 'empty' }, h('b', null, 'Aún no hay canciones'), linked.length ? 'De lo que has enlazado, nada se puede oír dentro de Onda. Añade su YouTube y saldrán aquí.' : 'Añade su YouTube y saldrán aquí.', h('div', { class: 'btns center' }, h('button', { type: 'button', class: 'btn solid', onclick: edit }, 'Buscar sus perfiles'))),
     };
   });
   fillCatalog(id);
@@ -134,11 +147,12 @@ async function fillCatalog(id) {
 }
 
 // ---------- Panel para enlazar sus perfiles ----------
+const HOW = () => (native.panel ? 'Toca «Traer todas sus canciones».' : 'En YouTube Music, abre su página, toca «Mostrar todo» en sus canciones y pega el enlace de esa lista.');
 const MAIN = ['youtube', 'spotify', 'soundcloud', 'apple', 'audius', 'instagram', 'tiktok'];
 const MORE = ['bandcamp', 'deezer', 'tidal', 'x', 'facebook', 'twitch'];
 
-/** `read` lee ya su YouTube, `add` añade un enlace y `person` es alguien que se acaba de elegir en el buscador. */
-export function editProfile(id, { read = false, add: first = null, person = null } = {}) {
+/** `read` lee ya su YouTube, `songs` va a por todas sus canciones, `add` añade un enlace y `person` es alguien que se acaba de elegir en el buscador. */
+export function editProfile(id, { read = false, songs: straight = false, add: first = null, person = null } = {}) {
   let gone = false;
   let busy = false;
   let again = false; // cambió algo mientras se leía
@@ -158,7 +172,7 @@ export function editProfile(id, { read = false, add: first = null, person = null
 
     function paint() {
       const linked = now().links.map((l) => h('li', { class: 'linked' }, icon('check'),
-        h('span', { class: 'grow' }, h('span', { class: 't1' }, PLATFORMS[l.p]), h('span', { class: 't2' }, l.url.replace(/^https:\/\/(www\.)?/, ''))),
+        h('span', { class: 'grow' }, h('span', { class: 't1' }, isSongs(l) ? 'Canciones de YouTube Music' : l.list ? 'Lista de YouTube' : PLATFORMS[l.p]), h('span', { class: 't2' }, l.url.replace(/^https:\/\/(www\.)?/, ''))),
         iconButton('close', `Quitar ${PLATFORMS[l.p]}`, () => {
           store.patchProfile(id, { links: now().links.filter((x) => x.url !== l.url) });
           paint();
@@ -169,7 +183,9 @@ export function editProfile(id, { read = false, add: first = null, person = null
         h('button', { type: 'button', class: 'btn small', 'aria-label': `Buscar en ${PLATFORMS[p]}`, onclick: () => find(p) }, 'Buscar')));
       list.replaceChildren(...open, ...linked, wide ? '' : h('li', null, h('button', { type: 'button', class: 'more-links', onclick: () => { wide = true; paint(); } }, 'Más plataformas')));
       const left = missing().filter((p) => FINDERS[p]);
-      guide.replaceChildren(native.panel && left.length > 1 ? h('button', { type: 'button', class: 'btn solid', onclick: goThrough }, icon('search'), `Buscar los ${left.length} que faltan`) : '');
+      const lacks = native.panel && lacksSongs(now());
+      guide.replaceChildren(lacks ? h('button', { type: 'button', class: 'btn solid', onclick: () => bring() }, icon('plus'), 'Traer todas sus canciones') : '',
+        native.panel && left.length > 1 ? h('button', { type: 'button', class: lacks ? 'btn' : 'btn solid', onclick: goThrough }, icon('search'), `Buscar los ${left.length} que faltan`) : '');
     }
 
     /** Filas para elegir a alguien. */
@@ -192,12 +208,21 @@ export function editProfile(id, { read = false, add: first = null, person = null
         return choose(`En ${PLATFORMS[p]}, ¿cuál es?`, near, (a) => { found.replaceChildren(); add([a.link]); });
       }
       if (native.panel) {
-        const l = await pickProfile(name, p);
-        if (l && !gone) add([l]);
+        const yt = p === 'youtube';
+        const l = await pickProfile(name, p, { keep: yt });
+        const list = l && yt ? await pickSongs(l, name) : null;
+        if (l && !gone) add([l, list].filter(Boolean));
         return;
       }
       window.open(FINDERS[p].url(name), '_blank', 'noopener');
       say(`Abre su perfil en ${PLATFORMS[p]}, copia el enlace y toca Pegar.`);
+    }
+
+    /** Trae la lista con todas sus canciones. Devuelve si ha ido bien, o null si se cierra sin elegir. */
+    async function bring() {
+      const list = await pickSongs(now().links.find((l) => l.p === 'youtube' && (l.handle || l.channel)), now().name);
+      if (!list || gone) return null;
+      return now().links.some((l) => l.url === list.url) ? readVideos() : add([list], { more: false });
     }
 
     /** Una plataforma detrás de otra: se toca su perfil o se salta. Con cada uno pueden salir los demás solos. */
@@ -210,7 +235,14 @@ export function editProfile(id, { read = false, add: first = null, person = null
         if (!l) break;
         if (l === 'saltar') { skipped.add(p); continue; }
         got.push(l);
-        const who = await artists.byLink(l).catch(() => null);
+        const asked = artists.byLink(l).catch(() => null);
+        if (p === 'youtube') {
+          const list = await pickSongs(l, now().name, { skip: 'Saltar' });
+          if (!list) break;
+          if (list !== 'saltar') got.push(list);
+          say('Un momento…');
+        }
+        const who = await asked;
         if (who) got.push(...who.links.filter((x) => !got.some((y) => y.p === x.p)));
         if (native.left) break;
       }
@@ -225,14 +257,14 @@ export function editProfile(id, { read = false, add: first = null, person = null
       again = false;
       let fine = false;
       const ids = new Set();
-      const known = new Map(now().videos.map((v) => [v[0], v]));
+      const known = new Map(isOld(now()) ? [] : now().videos.map((v) => [v[0], v]));
       const fresh = Date.now() - now().readAt < 7 * DAY;
-      let failed = 0;
-      let mute = 0;
+      let mute = 0; // listas que no han respondido
+      let quiet = 0; // y vídeos
       const readList = async (one) => {
         say('Leyendo YouTube…');
         preview.hidden = false;
-        return listIds(preview, one).catch(() => []);
+        return listIds(preview, one).catch((e) => { mute += !e.hidden; return []; });
       };
       try {
         for (const l of now().links.filter((x) => x.p === 'youtube')) {
@@ -244,21 +276,22 @@ export function editProfile(id, { read = false, add: first = null, person = null
           // El reproductor da 200 como mucho: si hay más, se suman las últimas que ha subido.
           if (everything && (!got.length || got.length > 190)) got.push(...await readList(everything));
           if (gone) return false;
-          if (!got.length) failed++;
           got.forEach((v) => ids.add(v));
         }
         const want = [...ids].slice(0, MAX);
         const ask = want.filter((v) => !fresh || !known.has(v));
-        const titles = await youtube.titles(ask, (n, silent) => { mute = silent; if (!gone) say(`Leyendo ${n} de ${ask.length}…`); });
-        const by = new Map(titles.map((t) => [t.ref, [t.ref, t.title, t.artist]]));
+        const titles = await youtube.titles(ask, (n, silent) => { quiet = silent; if (!gone) say(`Leyendo ${n} de ${ask.length}…`); });
+        const by = new Map(titles.map((t) => [t.ref, [t.ref, t.title, t.artist, t.song ? 1 : 0]]));
         const videos = want.map((v) => by.get(v) ?? (fresh ? known.get(v) : null)).filter(Boolean);
         // Si algo no respondió, lo que ya se tenía se queda, con su fecha de entonces.
         const got = new Set(videos.map((v) => v[0]));
-        const kept = failed || mute ? [...known.values()].filter((v) => !got.has(v[0])) : [];
-        store.patchProfile(id, { videos: [...videos, ...kept], readAt: kept.length ? now().readAt : Date.now() });
+        const missed = mute + quiet > 0;
+        const kept = missed ? [...known.values()].filter((v) => !got.has(v[0])) : [];
+        store.patchProfile(id, { videos: [...videos, ...kept], readAt: kept.length || (missed && !videos.length) ? now().readAt : Date.now() });
         const lost = want.length - videos.length;
-        fine = !failed && !mute;
-        say(fine ? [videos.length && `Listo: ${songs(videos.length)} de YouTube.`, lost && `${lost} no ${lost === 1 ? 'deja' : 'dejan'} verse fuera de su web.`].filter(Boolean).join(' ') : 'No he podido leer todo lo de YouTube. Prueba otra vez en un rato.', !fine);
+        const shut = !missed && !videos.length && lacksSongs(now()); // el canal no enseña su lista
+        fine = !missed && !shut;
+        say(shut ? `Con ese enlace YouTube no dice qué canciones tiene. ${HOW()}` : fine ? [videos.length && `Listo: ${songs(videos.length)} de YouTube.`, lost && `${lost} no ${lost === 1 ? 'deja' : 'dejan'} verse fuera de su web.`].filter(Boolean).join(' ') : 'No he podido leer todo lo de YouTube. Prueba otra vez en un rato.', missed);
       } catch { say('YouTube no responde ahora mismo. Prueba otra vez en un rato.', true); } finally {
         busy = false;
         preview.hidden = true;
@@ -268,11 +301,11 @@ export function editProfile(id, { read = false, add: first = null, person = null
     }
 
     /** Completa un enlace con lo que haga falta para leerlo, o explica qué le falta. */
-    async function complete(l) {
+    async function complete(l, alone) {
       if (l.p === 'youtube' && l.handle && !l.channel) {
         const channel = await artists.channelOf(l.handle);
         if (channel) return { ...l, channel };
-        say(native.panel ? 'Lo guardo, pero ese enlace no dice qué canal es. Tócalo mejor con Buscar.' : 'Lo guardo, pero con ese enlace YouTube no me dice qué canal es. Busca al artista en YouTube Music, toca Compartir y pega ese otro.', true);
+        if (alone) say(`Añadido. ${HOW()}`);
       }
       if (l.p === 'audius' && !l.ref) { const a = await audius.byHandle(l.handle).catch(() => null); if (a) return { ...l, ref: a.ref }; }
       return l;
@@ -292,7 +325,7 @@ export function editProfile(id, { read = false, add: first = null, person = null
         }
       }
       const full = [];
-      for (const l of [...links, ...extra]) full.push(await complete(l));
+      for (const l of [...links, ...extra]) full.push(await complete(l, !links.some(isSongs) && !now().links.some(isSongs)));
       if (gone && !now()) return false;
       const before = now().links;
       const news = full.filter((l) => !before.some((b) => b.url === l.url || (l.channel && b.channel === l.channel)));
@@ -338,6 +371,13 @@ export function editProfile(id, { read = false, add: first = null, person = null
     setTimeout(async () => {
       // Elegido en el buscador: se trae todo y, si no falta nada, se cierra solo.
       if (person) { if (await take(person) && !gone) { close(); toast(status.textContent); } return; }
+      if (straight) {
+        const fine = await bring();
+        if (gone) return;
+        if (fine !== false) close();
+        if (fine) toast(status.textContent);
+        return;
+      }
       if (first) add([first]); else if (read) readVideos();
       if (alone && !read && !first) lookUp();
     });

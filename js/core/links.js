@@ -70,6 +70,10 @@ export const PROFILE = {
   twitch: `^https://(www\\.|m\\.)?twitch\\.tv/${name('directory|videos|p|login|search')}`,
 };
 
+/** Las listas que hace YouTube Music con todas las canciones de alguien: su dirección sale al tocar cualquiera en su página. */
+export const SONGS = '^https://(www|m|music)\\.youtube\\.com/(watch|playlist)\\?([^#]*&)?list=OLAK5uy_[\\w-]+';
+export const isSongs = (l) => /^OLAK5uy_/.test(l?.list ?? '');
+
 /** ¿Lleva a la página de un artista? Las listas, los discos y las canciones no cuentan. */
 export function isArtist(l) {
   if (!l) return false;
