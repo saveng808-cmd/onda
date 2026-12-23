@@ -257,8 +257,10 @@ export const player = {
   queue: q,
   on(type, fn) { bus.addEventListener(type, fn); return () => bus.removeEventListener(type, fn); },
 
-  /** Reproduce una lista a partir de una posición. */
-  playFrom(tracks, start = 0, context = null) {
+  /** Reproduce una lista a partir de una posición. `from.place` es la pantalla de la que sale. */
+  playFrom(tracks, start = 0, from = null) {
+    const context = from && { key: from.key, name: from.name };
+    if (from?.place) store.visit(from.place);
     fails = 0;
     firstSkipped = null;
     tapped = true;

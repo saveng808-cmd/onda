@@ -1,6 +1,6 @@
 // Mini reproductor, reproductor a pantalla completa y cola.
-import { h, icon, iconButton, art, clock, toast, sheet, sortable, swipe, ytLogo, SOURCE_NAME } from './dom.js';
-import { toggleFav, pickList, trackMenu, trackRow, markPlaying, link } from './rows.js';
+import { h, icon, iconButton, art, clock, toast, sheet, sortable, swipe, ytLogo, paintSaved, share, SOURCE_NAME } from './dom.js';
+import { saveTrack, trackMenu, trackRow, markPlaying, markSaved, link } from './rows.js';
 import { tintOf, ownTint } from './color.js';
 import { lockedSheet } from './connect.js';
 import { player } from '../core/player.js';
@@ -59,18 +59,18 @@ const from = h('div', { class: 'from grow' });
 const title = h('h2', { class: 'np-title' });
 const artist = h('p', { class: 'np-artist' });
 const source = h('span');
-const favBtn = iconButton('heart', 'Favorita', () => s.track && toggleFav(s.track), { class: 'heart' });
+const favBtn = iconButton('addlist', 'Guardar', () => s.track && saveTrack(s.track), { class: 'save' });
 const playBtn = h('button', { type: 'button', class: 'play', onclick: () => player.toggle() });
 const shuffleBtn = iconButton('shuffle', 'Aleatorio', () => { toast(player.toggleShuffle() ? 'Orden aleatorio' : 'En orden'); });
 const repeatBtn = iconButton('repeat', 'Repetir', () => { toast({ off: 'Sin repetir', all: 'Se repite la cola', one: 'Se repite esta canción' }[player.cycleRepeat()]); });
-const addBtn = iconButton('addlist', 'Añadir a una lista', () => s.track && pickList(s.track));
+const shareBtn = iconButton('share', 'Compartir', () => s.track?.link && share(s.track.title, s.track.link));
 const head = h('header', null, iconButton('down', 'Cerrar el reproductor', () => history.back()), from, iconButton('more', 'Más opciones', () => s.track && trackMenu(s.track)));
 
 root.append(head, stage,
   h('div', { class: 'np-info' }, h('div', { class: 'grow' }, title, artist), favBtn),
   seek,
   h('div', { class: 'deck' }, shuffleBtn, iconButton('prev', 'Anterior', () => player.prev(), { class: 'skip' }), playBtn, iconButton('next', 'Siguiente', () => player.next(), { class: 'skip' }), repeatBtn),
-  h('div', { class: 'foot' }, source, h('span', { class: 'grow' }), addBtn, iconButton('queue', 'Cola', openQueue)));
+  h('div', { class: 'foot' }, source, h('span', { class: 'grow' }), shareBtn, iconButton('queue', 'Cola', openQueue)));
 
 const down = () => history.back();
 swipe(stage, { left: () => player.next(), right: () => player.prev(), down }, { follow: cover });
@@ -110,7 +110,7 @@ const miniArt = h('span');
 const miniT1 = h('span', { class: 't1' });
 const miniT2 = h('span', { class: 't2' });
 const miniMain = h('button', { type: 'button', class: 'mini-main', 'aria-label': 'Abrir el reproductor', onclick: openPlayer }, miniArt, h('span', { class: 'track-txt' }, miniT1, miniT2));
-const miniFav = iconButton('heart', 'Favorita', () => s.track && toggleFav(s.track), { class: 'heart' });
+const miniFav = iconButton('addlist', 'Guardar', () => s.track && saveTrack(s.track), { class: 'save' });
 const miniPlay = h('button', { type: 'button', class: 'ico', onclick: () => { if (s.track?.src === 'youtube') openPlayer(); player.toggle(); } });
 mini.append(miniMain, miniFav, miniPlay, h('i', { class: 'mini-bar' }));
 swipe(miniMain, { left: () => player.next(), right: () => player.prev() });
@@ -156,7 +156,7 @@ function paintTrack() {
   artist.replaceChildren(...[t.src === 'audius' && t.artistRef ? h('a', { href: link('artista', t.artistRef), onclick: leaveTo }, t.artist)
     : t.src === 'archive' && t.albumRef ? h('a', { href: link('disco', t.albumRef), onclick: leaveTo }, t.artist || t.album) : t.artist]);
   source.replaceChildren(t.link ? h('a', { class: 'src', href: t.link, target: '_blank', rel: 'noopener' }, isYt ? ytLogo() : '', SOURCE_NAME[t.src]) : h('span', { class: 'src' }, SOURCE_NAME[t.src]));
-  addBtn.hidden = !!t.live;
+  shareBtn.hidden = !t.link;
   miniArt.replaceChildren(art(t));
   miniT1.textContent = t.title;
   miniT2.textContent = t.artist || SOURCE_NAME[t.src];
@@ -192,7 +192,7 @@ function paintStatus() {
 
 function paintFav() {
   const on = !!s.track && store.isFav(s.track.id);
-  for (const b of [favBtn, miniFav]) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  for (const b of [favBtn, miniFav]) paintSaved(b, on);
 }
 
 function paintQueueState() {
@@ -217,7 +217,7 @@ export function startPlayerUi() {
   player.on('error', (e) => toast(e.detail));
   player.on('locked', (e) => lockedSheet(e.detail));
   player.on('end', () => toast('No hay más canciones en la cola'));
-  store.on('change', (e) => e.detail === 'favs' && paintFav());
+  store.on('change', (e) => { if (e.detail === 'favs') { paintFav(); markSaved(); } });
   paintTrack();
   paintStatus();
   paintQueueState();

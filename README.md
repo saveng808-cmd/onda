@@ -41,7 +41,7 @@ De una lista de Spotify solo llegan los nombres. Cada canción se busca en tus M
 
 ## Tus datos
 
-Favoritas, listas, historial, ajustes y MP3 se guardan en el propio dispositivo. Ajustes → Copia de seguridad los pasa a otro móvil, sin los MP3 ni la clave de YouTube.
+Canciones, listas, discos, artistas, historial, ajustes y MP3 se guardan en el propio dispositivo. Ajustes → Copia de seguridad los pasa a otro móvil, sin los MP3 ni la clave de YouTube.
 
 ## Cómo está hecha
 
@@ -49,7 +49,7 @@ JavaScript sin dependencias ni compilación.
 
 - `js/core/`: cola, reproductor, biblioteca, etiquetas MP3 y envoltorio de YouTube.
 - `js/sources/`: una fuente por archivo. Todas devuelven canciones con la misma forma (`cleanTrack` en `store.js`).
-- `js/ui/`: pantallas y reproductor. El color de cada pantalla sale de la carátula (`color.js`).
+- `js/ui/`: pantallas y reproductor. `ad.js` es el único anuncio, el de saven.es. El color de cada pantalla sale de la carátula (`color.js`).
 - `js/core/native.js`: puente con la app Android. `js/core/account.js`: la cuenta de Google.
 - `android/`: la app Android. Su única librería es la de Google para entrar con la cuenta. La compila, la prueba y la publica `.github/workflows/android.yml` cada vez que cambia esa carpeta.
 - `sw.js`: guarda la app para abrirla sin conexión. **Si añades un archivo a `js/`, ponlo en su lista.**

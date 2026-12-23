@@ -26,13 +26,15 @@ function write(key, value) {
 }
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
-const DEFAULTS = { accent: 'coral', country: guessCountry(), ytKey: '', google: false };
+const DEFAULTS = { accent: 'verde', country: guessCountry(), ytKey: '', google: false, libSort: 'recientes', libGrid: false };
 
 const db = {
   favs: asArray(read('favs', [])),
   lists: asArray(read('lists', [])),
   history: asArray(read('history', [])),
   searches: asArray(read('searches', [])),
+  saved: asArray(read('saved', [])).map(cleanPlace).filter(Boolean),
+  recents: asArray(read('recents', [])).map(cleanPlace).filter(Boolean),
   settings: { ...DEFAULTS, ...read('settings', {}) },
 };
 
@@ -46,6 +48,16 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 function commit(key) {
   write(key, db[key]);
   bus.dispatchEvent(new CustomEvent('change', { detail: key }));
+}
+
+/** Un disco, artista, lista o género: lo justo para volver a enseñarlo. `key` es su dirección. */
+export function cleanPlace(p) {
+  if (!p || typeof p.key !== 'string' || !/^(disco|album|artista|genero|lista|favoritas|emisoras|mp3|historial)(\/|$)/.test(p.key)) return null;
+  const out = { key: p.key.slice(0, 300), at: Number.isFinite(p.at) ? p.at : Date.now() };
+  for (const k of ['title', 'label', 'artist', 'year']) if (typeof p[k] === 'string' && p[k]) out[k] = p[k].slice(0, 200);
+  for (const k of ['art', 'art2']) { const u = httpsOnly(p[k]); if (u) out[k] = u; }
+  if (p.concert === true) out.concert = true;
+  return out;
 }
 
 /** Deja una canción solo con campos conocidos y direcciones seguras. */
@@ -168,11 +180,30 @@ export const store = {
     commit('lists');
   },
 
+  /** Discos y artistas guardados en la biblioteca. */
+  get saved() { return db.saved; },
+  isSaved: (key) => db.saved.some((p) => p.key === key),
+  toggleSaved(place) {
+    const i = db.saved.findIndex((p) => p.key === place.key);
+    if (i >= 0) db.saved.splice(i, 1);
+    else db.saved.unshift(cleanPlace({ ...place, at: Date.now() }));
+    commit('saved');
+    return i < 0;
+  },
+  /** Lo último que se ha puesto: discos, artistas, listas… */
+  get recents() { return db.recents; },
+  visit(place) {
+    const p = cleanPlace({ ...place, at: Date.now() });
+    if (!p) return;
+    db.recents = [p, ...db.recents.filter((x) => x.key !== p.key)].slice(0, 60);
+    commit('recents');
+  },
+
   addHistory(track) {
     db.history = [cleanTrack(track), ...db.history.filter((t) => t.id !== track.id)].filter(Boolean).slice(0, HISTORY_MAX);
     commit('history');
   },
-  clearHistory() { db.history = []; commit('history'); },
+  clearHistory() { db.history = []; db.recents = []; commit('history'); commit('recents'); },
 
   addSearch(q) {
     db.searches = [q, ...db.searches.filter((s) => s.toLowerCase() !== q.toLowerCase())].slice(0, 8);
@@ -196,7 +227,7 @@ export const store = {
 
   /** La clave de YouTube no se incluye a propósito: es personal. */
   exportData() {
-    return JSON.stringify({ app: 'onda', version: 1, favs: db.favs, lists: db.lists, history: db.history }, null, 1);
+    return JSON.stringify({ app: 'onda', version: 1, favs: db.favs, lists: db.lists, saved: db.saved, history: db.history }, null, 1);
   },
   /** Suma la copia a lo que ya hay, sin borrar nada. */
   importData(text) {
@@ -209,6 +240,8 @@ export const store = {
     };
     db.favs = merge(db.favs, data.favs);
     db.history = merge(db.history, data.history).slice(0, HISTORY_MAX);
+    const have = new Set(db.saved.map((p) => p.key));
+    db.saved.push(...asArray(data.saved).map(cleanPlace).filter((p) => p && !have.has(p.key) && have.add(p.key)));
     let added = 0;
     for (const l of asArray(data.lists)) {
       if (!l || typeof l.id !== 'string' || typeof l.name !== 'string') continue;
@@ -216,7 +249,7 @@ export const store = {
       if (mine) mine.tracks = merge(mine.tracks, l.tracks);
       else { db.lists.push({ id: l.id.slice(0, 40), name: l.name.slice(0, 80), tracks: merge([], l.tracks), ...(/^[\w-]{10,60}$/.test(l.yt ?? '') && { yt: l.yt }) }); added++; }
     }
-    for (const key of ['favs', 'history', 'lists']) commit(key);
+    for (const key of ['favs', 'history', 'lists', 'saved']) commit(key);
     return { lists: added, favs: db.favs.length };
   },
 };

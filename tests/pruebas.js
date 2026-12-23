@@ -1,7 +1,7 @@
 // Pruebas de la lógica, sin red. Abre http://localhost:4173/tests/index.html
 import { Queue } from '../js/core/queue.js';
 import { readTags, fromFileName } from '../js/core/id3.js';
-import { cleanTrack } from '../js/core/store.js';
+import { cleanTrack, cleanPlace } from '../js/core/store.js';
 import { fromSpotifyJson, fromCsv, fromText, readLists, sameSong } from '../js/core/lists.js';
 import { toFind } from '../js/sources/finder.js';
 import { httpsOnly } from '../js/core/net.js';
@@ -185,7 +185,11 @@ await test('reconoce listas de YouTube y avisa de las que no se pueden traer', (
   same([playlistId('https://youtube.com.malo.com/playlist?list=PLabc'), playlistId('hola'), playlistId('https://youtu.be/M7lc1UVf-VE')], [null, null, null]);
   same(['WL', 'LL', 'RDabc', 'PLabc', 'RDCLAK5uy_x', 'OLAK5uy_x'].map((x) => !!cannotImport(x)), [true, true, true, false, false, false]);
 });
-
+await test('discos y artistas guardados: solo direcciones conocidas y datos seguros', () => {
+  same(cleanPlace({ key: 'album/ab1', title: 'T', label: 'Álbum', artist: 'A', art: 'https://x.org/a.jpg', at: 5, malo: 1 }), { key: 'album/ab1', at: 5, title: 'T', label: 'Álbum', artist: 'A', art: 'https://x.org/a.jpg' });
+  same([cleanPlace({ key: 'ajustes' }), cleanPlace({ key: 'javascript:1' }), cleanPlace({ key: 'albumes/1' }), cleanPlace(null)], [null, null, null, null]);
+  same('art' in cleanPlace({ key: 'artista/x', art: 'http://x.org/a.jpg' }), false);
+});
 
 const bad = results.filter((r) => r.error);
 document.getElementById('sum').textContent = bad.length ? `${bad.length} de ${results.length} fallan` : `Las ${results.length} pasan`;

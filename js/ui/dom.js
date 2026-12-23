@@ -28,9 +28,16 @@ const PATHS = {
   shuffle: '<path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.7 0 2.9-1.2 4-2.9M13.5 9.9c1.1-1.7 2.3-2.9 4-2.9H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>',
   repeat: '<path d="M4 11V9.5A2.5 2.5 0 0 1 6.5 7H20M17.5 4.5 20 7l-2.5 2.5M20 13v1.5a2.5 2.5 0 0 1-2.5 2.5H4M6.5 14.5 4 17l2.5 2.5"/>',
   heart: '<path d="M12 20S3.5 15 3.5 9A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.5 2c0 6-8.5 11-8.5 11z"/>',
-  more: '<g class="fill"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></g>',
+  more: '<g class="fill"><circle cx="12" cy="5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="12" cy="19" r="1.3"/></g>',
   down: '<path d="m5 9 7 7 7-7"/>',
-  back: '<path d="m14.5 5-7 7 7 7"/>',
+  back: '<path d="M20 12H4.5M11 5.5 4.5 12l6.5 6.5"/>',
+  check: '<circle class="disc" cx="12" cy="12" r="9.5"/><path class="tick" d="m7.8 12.3 2.8 2.8 5.6-6"/>',
+  circle: '<circle cx="12" cy="12" r="8.5"/>',
+  share: '<circle cx="6" cy="12" r="2.5"/><circle cx="17.5" cy="5.5" r="2.5"/><circle cx="17.5" cy="18.5" r="2.5"/><path d="m8.3 10.8 7-4M8.3 13.2l7 4"/>',
+  tiles: '<path d="M4.5 4.5h5v5h-5zM14.5 4.5h5v5h-5zM4.5 14.5h5v5h-5zM14.5 14.5h5v5h-5z"/>',
+  rows: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  order: '<path d="M4 12h16M8.5 7.5 12 4l3.5 3.5M8.5 16.5 12 20l3.5-3.5"/>',
+  pin: '<path class="fill" d="m14 3 7 7-3.5 1-3 3 .5 4-2 2-4-4-5.5 5.5L3 21l.5-.5L9 15l-4-4 2-2 4 .5 3-3z"/>',
   queue: '<path d="M4 6h16M4 11h16M4 16h8"/><path class="fill" d="M15 14v7l5.5-3.5z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   addlist: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/>',
@@ -66,10 +73,10 @@ export const iconButton = (name, label, onclick, { class: cls = '', ...props } =
 export const eq = () => h('span', { class: 'eq', 'aria-hidden': 'true' }, h('u'), h('u'), h('u'));
 
 /** Portada propia: anillos de sonido sobre un degradado que depende del nombre. */
-function rings(seed, { big, small, iconName, plain, h: fixed } = {}) {
+function rings(seed, { big, small, iconName, plain, h: fixed, cls = '' } = {}) {
   const n = fixed ?? hue(seed);
   const letter = (big || seed || '?').replace(/[^\p{L}\p{N}]/gu, '').charAt(0).toUpperCase() || '♪';
-  return h('span', { class: 'rings', vars: { '--h': n, '--x': `${20 + (n * 7) % 90}%`, '--y': n % 3 ? '105%' : '-5%' } },
+  return h('span', { class: `rings ${cls}`, vars: { '--h': n, '--x': `${20 + (n * 7) % 90}%`, '--y': n % 3 ? '105%' : '-5%' } },
     iconName ? icon(iconName) : [big && h('b', null, big), small && h('i', null, small), !plain && h('em', { style: big ? null : 'display:grid' }, letter)]);
 }
 
@@ -238,3 +245,16 @@ export function sortable(listEl, onMove) {
 }
 
 export const logo = () => h('span', { class: 'logo' }, h('img', { src: 'icons/icon-192.png', alt: '' }));
+
+/** Botón «+» que pasa a ser una marca cuando ya está guardado. */
+export function paintSaved(button, on, what = '') {
+  button.replaceChildren(icon(on ? 'check' : 'addlist'));
+  button.classList.toggle('on', on);
+  button.setAttribute('aria-label', on ? `Guardada${what}` : `Guardar${what}`);
+}
+
+/** Compartir con el menú del móvil o, si no lo hay, copiando el enlace. */
+export async function share(title, url) {
+  if (navigator.share) return navigator.share({ title, url }).catch(() => {});
+  try { await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch { toast('No se ha podido copiar el enlace.'); }
+}

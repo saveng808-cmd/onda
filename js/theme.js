@@ -4,7 +4,7 @@
     if (!name) {
       try { name = JSON.parse(localStorage.getItem('onda.settings') || '{}').accent; } catch (e) { /* sin ajustes */ }
     }
-    document.documentElement.dataset.accent = name || 'coral';
+    document.documentElement.dataset.accent = name || 'verde';
   };
   window.applyAccent();
 })();

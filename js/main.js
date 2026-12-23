@@ -1,6 +1,7 @@
 import { h, icon, toast } from './ui/dom.js';
-import { home, search, disc, album, artist, genre, library, favorites, stations, recent, mp3, list, settings } from './ui/views.js';
+import { home, search, disc, album, artist, genre, favorites, stations, recent, mp3, list, settings } from './ui/views.js';
 import { importer, sharedRoute } from './ui/importer.js';
+import { library, createSheet } from './ui/library.js';
 import { takeShared } from './ui/connect.js';
 import { startPlayerUi } from './ui/nowplaying.js';
 import { markPlaying } from './ui/rows.js';
@@ -29,7 +30,7 @@ const ROUTES = {
   importar: { tab: 'biblioteca', title: 'Importar listas · Onda', make: importer },
   ajustes: { title: 'Ajustes · Onda', make: settings },
 };
-const NAV = [['inicio', 'Inicio', 'home'], ['buscar', 'Buscar', 'search'], ['biblioteca', 'Biblioteca', 'library']];
+const NAV = [['inicio', 'Inicio', 'home'], ['buscar', 'Buscar', 'search'], ['biblioteca', 'Tu biblioteca', 'library']];
 
 const kept = new Map();   // dirección → pantalla
 const scrolls = new Map(); // dirección → altura
@@ -72,7 +73,7 @@ tabs.append(...NAV.map(([id, label, ic]) => h('a', {
   href: `#/${id}`, 'data-tab': id,
   // Tocar la sección en la que ya estás sube al principio.
   onclick: () => { if (shown?.key.startsWith(`${id}/`)) scrollTo({ top: 0, behavior: 'smooth' }); },
-}, icon(ic), label)));
+}, icon(ic), label)), h('button', { type: 'button', onclick: createSheet }, icon('plus'), 'Crear'));
 
 addEventListener('hashchange', route);
 

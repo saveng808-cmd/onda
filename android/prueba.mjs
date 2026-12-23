@@ -30,6 +30,14 @@ process.on('exit', () => {
     try { console.log(sh('logcat -d -v brief "*:E" | grep -iE "onda|chromium|DEBUG|lowmemory|died" | tail -40')); } catch { /* nada */ }
   }
 });
+// Si lo que ha fallado es el móvil virtual, sale con 3 para que se arranque otro y se repita.
+process.on('uncaughtException', (e) => {
+  console.log(String(e.stack ?? e).slice(0, 1500));
+  let there = false;
+  try { there = adb('get-state').trim() === 'device'; } catch { /* no está */ }
+  if (!there) { console.log('El móvil virtual se ha apagado'); results.push(false); }
+  process.exit(there ? 1 : 3);
+});
 // Si algo se queda colgado, se corta y se ve por dónde iba.
 setTimeout(() => { console.log('FALLA la prueba lleva 8 minutos: se corta'); process.exit(1); }, 8 * 60 * 1000).unref();
 const pid = () => sh(`pidof ${APP} || true`).trim();
@@ -43,20 +51,22 @@ function session() {
     title: block.match(/description=(.*)/)?.[1] ?? '',
   };
 }
-/** Abre el panel de notificaciones y dice si se ven el título y el botón de pausa. */
+/** Abre el panel de notificaciones y dice si se ven el título y el botón. En pausa: con la barra moviéndose no se puede leer. */
 async function controlsInSight(name) {
   const title = session().title.slice(0, 12);
+  sh('cmd media_session dispatch pause');
+  await until(() => session().state === 2, 10);
   sh('cmd statusbar expand-notifications');
   await wait(4);
   const seen = await until(() => {
     sh('uiautomator dump /sdcard/panel.xml');
     const panel = sh('cat /sdcard/panel.xml');
-    return panel.includes(title.replace(/&/g, '&amp;')) && /content-desc="(Pause|Pausa)/.test(panel);
+    return panel.includes(title.replace(/&/g, '&amp;')) && /content-desc="(Play|Reproducir)/.test(panel);
   }, 12, 3);
   shot(name);
   if (!seen) console.log(sh('dumpsys notification --noredact').split('NotificationRecord').find((r) => r.includes(APP))?.slice(0, 1500) ?? 'Android no tiene la notificación');
-  sh('cmd statusbar collapse');
-  await wait(2);
+  sh('cmd statusbar collapse; cmd media_session dispatch play');
+  await until(() => session().state === 3 && sounding(), 20);
   return !!seen;
 }
 /** Lo que de verdad sale por el altavoz. */

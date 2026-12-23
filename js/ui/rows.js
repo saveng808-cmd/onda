@@ -1,10 +1,13 @@
 // Filas de canciones, fichas y el menú de cada canción.
-import { h, icon, iconButton, art, eq, clock, span, toast, sheet, askName, ytLogo, SOURCE_NAME } from './dom.js';
+import { h, icon, iconButton, art, eq, clock, span, toast, sheet, askName, ytLogo, paintSaved, SOURCE_NAME } from './dom.js';
 import { player } from '../core/player.js';
 import { store } from '../core/store.js';
 import { finder } from '../sources/finder.js';
 import { searchOutside } from './connect.js';
 import { youtube, videoId } from '../sources/youtube.js';
+import { LIKED } from './places.js';
+
+const songCount = (n) => `${n.toLocaleString('es')} ${n === 1 ? 'canción' : 'canciones'}`;
 
 const go = (hash) => { location.hash = hash; };
 export const link = (name, id) => `#/${name}/${encodeURIComponent(id)}`;
@@ -16,6 +19,7 @@ const sourceTag = (t) => h('span', { class: 'src' }, t.src === 'youtube' ? ytLog
  * ctx.from              { key, name } de dónde sale, para "Suena desde"
  * ctx.grip              muestra el asa para ordenar
  * ctx.extra             opciones propias del menú: [{ icon, label, run }]
+ * ctx.bare              sin carátula: en un disco sería siempre la misma
  * ctx.source            dice de qué fuente es (en listas mezcladas)
  */
 export function trackRow(track, ctx = {}) {
@@ -26,11 +30,12 @@ export function trackRow(track, ctx = {}) {
   return h('li', { class: 'track', 'data-tid': track.id },
     ctx.grip && h('button', { type: 'button', class: 'ico grip', 'aria-label': `Mover ${track.title}. Usa las flechas` }, icon('grip')),
     h('button', { type: 'button', class: 'track-main', onclick: play },
-      art(track),
+      ctx.bare ? '' : art(track),
       h('span', { class: 'track-txt' },
         h('span', { class: 't1' }, track.title),
         h('span', { class: 't2' }, eq(), track.artist && h('span', { class: 'who' }, track.artist),
           ctx.source ? sourceTag(track) : track.dur > 900 ? h('span', { class: 'src' }, span(track.dur)) : ''))),
+    h('button', { type: 'button', class: 'ico saved', hidden: true, 'aria-label': `${track.title} está guardada. Cambiar`, onclick: () => saveTrack(track) }, icon('check')),
     iconButton('more', `Opciones de ${track.title}`, () => trackMenu(track, ctx)));
 }
 
@@ -45,11 +50,23 @@ export function markPlaying(root = document) {
     el.classList.toggle('now', on);
     el.classList.toggle('sounding', on && status === 'playing');
   }
+  const place = player.queue.context?.key;
+  for (const el of root.querySelectorAll('[data-ctx]')) {
+    el.classList.toggle('now', !!track && el.dataset.ctx === place);
+    el.classList.toggle('sounding', el.dataset.ctx === place && status === 'playing');
+  }
+  markSaved(root);
   for (const el of root.querySelectorAll('[data-from]')) {
     const on = busy && el.dataset.from === player.queue.context?.key;
     el.replaceChildren(icon(on ? 'pause' : 'play'));
     el.setAttribute('aria-label', on ? 'Pausa' : 'Reproducir');
   }
+}
+
+/** Enseña la marca verde en las canciones guardadas. */
+export function markSaved(root = document) {
+  const favs = new Set(store.favs.map((t) => t.id));
+  for (const el of root.querySelectorAll('.track[data-tid] > .saved')) el.hidden = !favs.has(el.parentElement.dataset.tid);
 }
 
 /** Botón redondo que reproduce una lista entera, o la pausa si ya suena. */
@@ -63,8 +80,8 @@ export function trackMenu(track, ctx = {}) {
     const item = (name, label, run) => h('li', null, h('button', { type: 'button', onclick: () => { close(); run(); } }, icon(name), label));
     const fav = store.isFav(track.id);
     return h('ul', { class: 'menu' },
-      item('heart', fav ? 'Quitar de tus favoritas' : 'Guardar en tus favoritas', () => toggleFav(track)),
-      !track.live && item('addlist', 'Añadir a una lista', () => pickList(track)),
+      item(fav ? 'check' : 'addlist', fav ? 'Quitar de Tus me gusta' : 'Añadir a Tus me gusta', () => toggleFav(track)),
+      !track.live && item('plus', 'Añadir a una lista', () => pickList(track)),
       !track.live && item('next', 'Poner a continuación', () => { player.addNext(track); toast('Sonará a continuación'); }),
       !track.live && item('queue', 'Añadir a la cola', () => { player.addLast(track); toast('Añadida a la cola'); }),
       (track.want || track.src === 'find') && item('swap', 'Elegir otra versión', () => chooseVersion(track)),
@@ -99,17 +116,17 @@ function chooseVersion(track) {
 }
 
 export function toggleFav(track) {
-  toast(store.toggleFav(track) ? 'Guardada en tus favoritas' : 'Quitada de tus favoritas');
+  toast(store.toggleFav(track) ? 'Añadida a Tus me gusta' : 'Quitada de Tus me gusta');
 }
 
-export function pickList(track) {
-  const add = (list) => toast(store.addToList(list.id, track) ? `Añadida a ${list.name}` : `Ya estaba en ${list.name}`);
-  const create = () => askName('Lista nueva', '', (name) => { store.createList(name, [track]); toast(`Añadida a ${name.trim()}`); });
-  if (!store.lists.length) return create();
-  sheet('Añadir a una lista', (close) => h('ul', { class: 'menu' },
-    h('li', null, h('button', { type: 'button', onclick: () => { close(); create(); } }, icon('plus'), 'Lista nueva')),
-    store.lists.map((l) => h('li', null, h('button', { type: 'button', onclick: () => { close(); add(l); } }, art(l.tracks[0] ?? { title: l.name }), h('span', { class: 'grow' }, l.name), h('span', { class: 'dim' }, l.tracks.length))))));
+/** El botón +: la primera vez guarda; después deja elegir en qué listas está. */
+export function saveTrack(track) {
+  if (track.live) return toast(store.toggleFav(track) ? 'Emisora guardada' : 'Emisora quitada');
+  if (store.isFav(track.id)) return pickList(track);
+  store.toggleFav(track);
+  toast('Añadida a Tus me gusta', { label: 'Cambiar', run: () => pickList(track) });
 }
+
 
 /** Ficha de disco, artista, género, emisora o canción. */
 export function card(item, list, from) {
@@ -124,3 +141,24 @@ export function card(item, list, from) {
 }
 
 export const shelf = (items, cls = '', from) => h('div', { class: cls === 'grid' ? 'grid' : `shelf ${cls}` }, items.map((i) => card(i, items, from)));
+
+export function pickList(track) {
+  const create = () => askName('Lista nueva', '', (name) => { store.createList(name, [track]); toast(`Añadida a ${name.trim()}`); });
+  sheet('Añadir a una lista', (close) => {
+    // Cada fila es una casilla: se puede poner y quitar de varias sin cerrar.
+    const box = (item, name, has, change, count) => {
+      const mark = h('span', { class: 'mark' });
+      const paint = () => { const on = has(); mark.replaceChildren(icon(on ? 'check' : 'circle')); mark.classList.toggle('on', on); b.setAttribute('aria-pressed', on); n.textContent = songCount(count()); };
+      const n = h('span', { class: 't2' });
+      const b = h('button', { type: 'button', onclick: () => { change(); paint(); } }, art(item), h('span', { class: 'grow' }, h('span', { class: 't1' }, name), n), mark);
+      paint();
+      return h('li', null, b);
+    };
+    return h('div', null,
+      h('ul', { class: 'menu picks' },
+        h('li', null, h('button', { type: 'button', onclick: () => { close(); create(); } }, h('span', { class: 'bubble' }, icon('plus')), 'Lista nueva')),
+        box(LIKED, LIKED.title, () => store.isFav(track.id), () => store.toggleFav(track), () => store.favs.filter((t) => !t.live).length),
+        store.lists.map((l) => box({ ...(l.tracks[0] ?? {}), title: l.name }, l.name, () => l.tracks.some((t) => t.id === track.id), () => (store.addToList(l.id, track) || store.removeFromList(l.id, track.id)), () => l.tracks.length))),
+      h('div', { class: 'btns center' }, h('button', { type: 'button', class: 'btn solid', onclick: close }, 'Listo')));
+  }, { item: track, sub: track.title });
+}

@@ -1,5 +1,5 @@
 // Las pantallas. Cada función devuelve un elemento que se va rellenando solo.
-import { h, icon, iconButton, art, toast, askName, sheet, sortable, ytLogo, span, logo } from './dom.js';
+import { h, icon, iconButton, art, toast, askName, sheet, sortable, ytLogo, span, logo, share } from './dom.js';
 import { trackList, trackRow, shelf, markPlaying, playButton, link } from './rows.js';
 import { GENRES, genre as findGenre } from './genres.js';
 import { tintOf, ownTint, tone } from './color.js';
@@ -9,6 +9,8 @@ import { native } from '../core/native.js';
 import { account } from '../core/account.js';
 import { googleSignIn } from './connect.js';
 import { appCard, updateCard } from './update.js';
+import { LIKED, resolve, placeArt, savePlace } from './places.js';
+import { ad } from './ad.js';
 import { yt } from '../core/yt.js';
 import { audius } from '../sources/audius.js';
 import { archive } from '../sources/archive.js';
@@ -55,31 +57,42 @@ function row(title, load, { more, cls = '', kind = '', from } = {}) {
 const HOME = [['todo', 'Todo'], ['musica', 'Música'], ['radio', 'Radio'], ['directo', 'En directo']];
 const RADIO_STYLES = [['pop', 'Radios de pop'], ['rock', 'Radios de rock'], ['dance', 'Radios de baile'], ['news', 'Noticias'], ['classical', 'Radios de clásica']];
 
-const LIKED = { title: 'Tus favoritas', cover: { iconName: 'heart', h: 258 } };
-
 export function home() {
   let filter = 'todo';
   let extraFor = null;
-  const hello = h('h1');
   const quick = h('div', { class: 'quick' });
   const radios = h('div');
+  const again = h('section', { 'data-kind': 'musica' });
+  const promo = ad();
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Mostrar' }, HOME.map(([id, label]) => h('button', { type: 'button', 'data-f': id, 'aria-pressed': id === filter, onclick: () => { filter = id === filter ? 'todo' : id; apply(); scrollTo(0, 0); } }, label)));
 
-  const quickItem = (item, props) => {
-    const tag = props.href ? 'a' : 'button';
-    return h(tag, { type: tag === 'button' ? 'button' : null, ...props }, art(item), h('span', { class: 't1' }, item.title || item.name));
-  };
+  const bars = () => h('span', { class: 'eq', 'aria-hidden': 'true' }, h('u'), h('u'), h('u'));
+  const playing = (t) => player.state.track?.id === t.id && player.state.status !== 'error';
+  /** Ocho accesos: tus me gusta y lo último que has puesto; si falta, listas, canciones y géneros. */
   const paintQuick = () => {
     const items = [];
-    if (store.favs.length) items.push(quickItem(LIKED, { href: '#/favoritas' }));
-    for (const l of store.lists.slice(0, 2)) items.push(quickItem({ ...(l.tracks[0] ?? {}), title: l.name }, { href: link('lista', l.id) }));
-    for (const t of store.history.slice(0, 8 - items.length)) {
-      const b = quickItem(t, { 'data-tid': t.id, onclick: () => (player.state.track?.id === t.id && player.state.status !== 'error' ? player.toggle() : player.playFrom([t])) });
-      b.append(h('span', { class: 'eq', 'aria-hidden': 'true' }, h('u'), h('u'), h('u')));
-      items.push(b);
-    }
-    for (const g of GENRES) { if (items.length >= 8 || (items.length >= 6 && items.length % 2 === 0)) break; items.push(quickItem(g, { href: link('genero', g.ref) })); }
+    const seen = new Set();
+    const put = (key, make) => { if (items.length < 8 && !seen.has(key)) { const el = make(); if (el) { seen.add(key); items.push(el); } } };
+    const place = (p) => put(p.key, () => { const r = resolve(p); return r && h('a', { href: r.href, 'data-ctx': r.key }, placeArt(r), h('span', { class: 't1' }, r.title), bars()); });
+    if (store.favs.some((t) => !t.live)) place({ key: 'favoritas' });
+    store.recents.forEach(place);
+    for (const l of store.lists) place({ key: `lista/${l.id}` });
+    store.saved.forEach(place);
+    for (const t of store.history) put(t.id, () => h('button', { type: 'button', 'data-tid': t.id, onclick: () => (playing(t) ? player.toggle() : player.playFrom([t])) }, art(t), h('span', { class: 't1' }, t.title), bars()));
+    for (const g of GENRES) place({ key: `genero/${g.ref}` });
     quick.replaceChildren(...items);
+  };
+  /** Discos y artistas que ya has puesto y, entre medias, canciones sueltas. */
+  const paintAgain = () => {
+    const places = store.recents.filter((p) => /^(disco|album|artista)\//.test(p.key)).map(resolve);
+    const inPlaces = new Set(places.map((r) => r.title));
+    const songsToo = store.history.filter((t) => !t.live && !inPlaces.has(t.artist) && !inPlaces.has(t.album));
+    const cards = [
+      ...places.map((r) => ({ at: r.at, el: () => h('a', { class: `card${r.round ? ' round' : ''}`, href: r.href, 'data-ctx': r.key }, placeArt(r), h('span', { class: 't2' }, r.label), h('span', { class: 't1' }, r.title), r.artist ? h('span', { class: 't2' }, r.artist) : '') })),
+      ...songsToo.slice(0, 14).map((t) => ({ el: () => h('button', { type: 'button', class: 'card', 'data-tid': t.id, onclick: () => (playing(t) ? player.toggle() : player.playFrom([t])) }, art(t), h('span', { class: 't2' }, 'Canción'), h('span', { class: 't1' }, t.title), h('span', { class: 't2' }, t.artist)) })),
+    ].slice(0, 16);
+    again.empty = cards.length < 3;
+    again.replaceChildren(h('h2', null, 'Sumérgete de nuevo en tu música'), h('div', { class: 'shelf big' }, cards.map((c) => c.el())));
   };
 
   const trending = audius.trending('', 50);
@@ -102,17 +115,18 @@ export function home() {
       const kinds = s.dataset.kind.split(' ');
       s.hidden = filter === 'todo' ? kinds.includes('extra') : !kinds.includes(filter);
     }
-    quick.hidden = hello.hidden = filter !== 'todo';
+    if (again.empty) again.hidden = true;
+    quick.hidden = promo.hidden = filter !== 'todo';
     el.classList.toggle('only', filter === 'directo');
   }
 
-  const el = h('div', { class: 'view' }, h('header', { class: 'top' }, h('a', { href: '#/ajustes', 'aria-label': 'Ajustes' }, logo()), chips), updateCard(), hello, quick, rows);
+  const el = h('div', { class: 'view' }, h('header', { class: 'top' }, h('a', { href: '#/ajustes', 'aria-label': 'Ajustes' }, logo()), chips), h('h1', { class: 'sr' }, 'Inicio'), updateCard(), quick, promo, again, rows);
   let country = store.settings.country;
   store.on('change', (e) => { if (e.detail === 'settings' && store.settings.country !== country) { country = store.settings.country; paintRadios(); } });
   el.onshow = () => {
-    const hour = new Date().getHours();
-    hello.textContent = hour < 6 || hour > 20 ? 'Buenas noches' : hour < 13 ? 'Buenos días' : 'Buenas tardes';
     paintQuick();
+    paintAgain();
+    apply();
     markPlaying(el);
   };
   paintRadios();
@@ -261,18 +275,26 @@ export function search(initial = '') {
 // ---------- Páginas con portada: discos, artistas, géneros, listas ----------
 /**
  * `load` trae los datos y `describe` dice cómo se enseñan:
- * { title, item, tracks, lines, actions, photo, empty, extra, grip, foot, onList }
+ * { title, item, tracks, lines, label, actions, menu, photo, bare, empty, extra, grip, foot, onMove }
+ * `menu` son las opciones de los tres puntos: [{ icon, label, run } o { icon, label, href }].
  */
 function page(key, load, describe, { wait = 8 } = {}) {
   const name = h('span', { class: 'name' });
-  const bar = h('header', { class: 'bar' }, iconButton('back', 'Volver', () => history.back()), name);
+  let options = [];
+  const more = iconButton('more', 'Más opciones', () => sheet(name.textContent, (close) => h('ul', { class: 'menu' }, options.map((o) => h('li', null, o.href
+    ? h('a', { href: o.href, target: '_blank', rel: 'noopener', onclick: close }, icon(o.icon), o.label)
+    : h('button', { type: 'button', onclick: () => { close(); o.run(); } }, icon(o.icon), o.label))))), { hidden: true });
+  const bar = h('header', { class: 'bar' }, iconButton('back', 'Volver', () => history.back()), name, more);
   const body = h('div', { class: 'fill-box' });
   const el = h('div', { class: 'view page' }, bar, body);
   let watcher;
 
   function render(d) {
     const x = describe(d);
-    const from = { key, name: x.title };
+    const place = { key, title: x.title, label: x.label ?? 'Lista', artist: x.item.artist, year: x.item.year, art: x.item.art, art2: x.item.art2, concert: x.item.concert };
+    const from = { key, name: x.title, place };
+    options = [x.menu ?? []].flat().filter(Boolean);
+    more.hidden = !options.length;
     name.textContent = x.title;
     document.title = `${x.title} · Onda`;
     el.style.setProperty('--tint', x.item.cover?.h != null ? tone(x.item.cover.h, 0.5) : ownTint(x.item));
@@ -282,13 +304,13 @@ function page(key, load, describe, { wait = 8 } = {}) {
     watcher?.disconnect();
     watcher = new IntersectionObserver(([e]) => bar.classList.toggle('solid', !e.isIntersecting && e.boundingClientRect.top < 80), { rootMargin: '-64px 0px 0px' });
     watcher.observe(heading);
-    const ul = x.tracks.length ? trackList(x.tracks, { from, extra: x.extra, grip: x.grip, source: x.source }) : null;
+    const ul = x.tracks.length ? trackList(x.tracks, { from, extra: x.extra, grip: x.grip, source: x.source, bare: x.bare }) : null;
     if (ul && x.grip) sortable(ul, x.onMove);
     return [
       x.photo ? h('div', { class: 'photo' }, art(x.item, '', { large: true }), heading) : h('div', { class: 'hero' }, art(x.item, '', { large: true })),
       x.photo ? '' : heading,
       h('div', { class: 'meta' }, x.lines.filter(Boolean).map((l) => (typeof l === 'string' ? h('span', null, l) : l))),
-      h('div', { class: 'actions' }, x.actions ?? '', x.tracks.length > 1 ? iconButton('shuffle', 'Reproducir en aleatorio', () => player.playShuffled(x.tracks, from), { class: 'shuffle' }) : ''),
+      h('div', { class: 'actions' }, x.save ? savePlace(place) : '', x.actions ?? '', x.save ? iconButton('share', 'Compartir', () => share(x.title, location.href)) : '', x.tracks.length > 1 ? iconButton('shuffle', 'Reproducir en aleatorio', () => player.playShuffled(x.tracks, from), { class: 'shuffle' }) : ''),
       x.tracks.length ? playButton(x.tracks, from) : '',
       ul ?? x.empty,
       x.foot ? h('section', null, h('h2', null, 'Sobre el artista'), h('p', { class: 'note' }, x.foot)) : '',
@@ -301,36 +323,39 @@ function page(key, load, describe, { wait = 8 } = {}) {
   return el;
 }
 
-const saveAsList = (title, tracks) => iconButton('addlist', 'Guardar como lista', () => { store.createList(title, tracks); toast('Guardado en tu biblioteca'); });
-const openIn = (url, where) => (url ? h('a', { class: 'ico', href: url, target: '_blank', rel: 'noopener', 'aria-label': `Abrir en ${where}`, title: `Abrir en ${where}` }, icon('out')) : '');
-const artistLink = (d) => (d.artistRef ? h('a', { href: link('artista', d.artistRef) }, d.artist) : d.artist);
+const saveAsList = (title, tracks) => tracks.length > 0 && { icon: 'plus', label: 'Guardar como lista', run: () => { store.createList(title, tracks); toast('Guardada en tus listas'); } };
+const queueAll = (tracks) => tracks.length > 0 && { icon: 'queue', label: 'Añadir a la cola', run: () => { player.addLast(...tracks); toast('Añadido a la cola'); } };
+const openIn = (url, where) => url && { icon: 'out', label: `Abrir en ${where}`, href: url };
+/** El autor, con su foto pequeña, como enlace a su página si la tiene. */
+const byline = (d) => d.artist && h(d.artistRef ? 'a' : 'span', { class: 'by', href: d.artistRef ? link('artista', d.artistRef) : null }, art({ name: d.artist, art: d.tracks[0]?.artistArt }, 'round'), d.artist);
+const facts = (...parts) => parts.filter(Boolean).join(' • ');
 
 export const disc = (id) => page(`disco/${id}`, () => archive.item(id), (d) => ({
-  title: d.title, item: d, tracks: d.tracks,
-  lines: [d.artist && h('b', null, d.artist), [d.note, d.year].filter(Boolean).join(' · '), [songs(d.tracks.length), total(d.tracks)].filter(Boolean).join(', ')],
-  actions: [d.tracks.length ? saveAsList(d.title, d.tracks) : '', openIn(d.link, 'Internet Archive')],
+  title: d.title, item: d, tracks: d.tracks, label: d.concert ? 'Concierto' : 'Álbum', save: true, bare: true,
+  lines: [byline(d), facts(d.concert ? 'Concierto' : 'Álbum', d.year, songs(d.tracks.length), total(d.tracks))],
+  menu: [queueAll(d.tracks), saveAsList(d.title, d.tracks), openIn(d.link, 'Internet Archive')],
   empty: empty('No se puede escuchar aquí', 'Internet Archive no deja escuchar este disco fuera de su web.'),
 }));
 
 export const album = (id) => page(`album/${id}`, () => audius.album(id), (d) => ({
-  title: d.title, item: d, tracks: d.tracks,
-  lines: [artistLink(d), [d.note, songs(d.tracks.length), total(d.tracks)].filter(Boolean).join(' · ')],
-  actions: [d.tracks.length ? saveAsList(d.title, d.tracks) : '', openIn(d.link, 'Audius')],
+  title: d.title, item: d, tracks: d.tracks, label: d.note, save: true, bare: d.note === 'Álbum',
+  lines: [byline(d), facts(d.note, songs(d.tracks.length), total(d.tracks))],
+  menu: [queueAll(d.tracks), saveAsList(d.title, d.tracks), openIn(d.link, 'Audius')],
   empty: empty('Nada que escuchar', 'Ninguna de estas canciones se puede oír gratis.'),
 }));
 
 export const artist = (id) => page(`artista/${id}`, () => audius.artist(id), (d) => ({
-  title: d.name, item: d, tracks: d.tracks, photo: !!d.art, foot: d.bio,
+  title: d.name, item: d, tracks: d.tracks, photo: !!d.art, foot: d.bio, label: 'Artista', save: true,
   lines: [`${songs(d.tracks.length)} en Audius`],
-  actions: [d.tracks.length ? saveAsList(d.name, d.tracks) : '', openIn(d.link, 'Audius')],
+  menu: [queueAll(d.tracks), saveAsList(d.name, d.tracks), openIn(d.link, 'Audius')],
   empty: empty('Nada que escuchar', 'Ninguna de sus canciones se puede oír gratis.'),
 }));
 
 export const genre = (id = '') => {
   const g = findGenre(id);
   return page(`genero/${g.ref}`, () => audius.trending(g.ref, 60), (tracks) => ({
-    title: g.title, item: g, tracks, lines: ['Lo más escuchado de la semana en Audius', [songs(tracks.length), total(tracks)].filter(Boolean).join(', ')],
-    actions: tracks.length ? saveAsList(g.title, tracks) : '',
+    title: g.title, item: g, tracks, label: 'Género', lines: ['Lo más escuchado de la semana en Audius', facts(songs(tracks.length), total(tracks))],
+    menu: [queueAll(tracks), saveAsList(g.title, tracks)],
     empty: empty('Semana tranquila', 'Esta semana no hay canciones de este género.'),
   }));
 };
@@ -344,18 +369,18 @@ function livePage(key, what, load, describe) {
 }
 
 export const favorites = () => livePage('favoritas', 'favs', () => store.favs.filter((t) => !t.live), (tracks) => ({
-  title: LIKED.title, item: LIKED, tracks, source: true, lines: [[songs(tracks.length), total(tracks)].filter(Boolean).join(', ')],
-  empty: empty('Aún no hay favoritas', 'Toca el corazón de una canción y la tendrás aquí.'),
+  title: LIKED.title, item: LIKED, tracks, source: true, lines: [facts('Lista', songs(tracks.length), total(tracks))], menu: [queueAll(tracks)],
+  empty: empty('Aún no hay canciones', 'Toca + en una canción que te guste y la tendrás aquí.'),
 }));
 
 export const stations = () => livePage('emisoras', 'favs', () => store.favs.filter((t) => t.live), (tracks) => ({
   title: 'Tus emisoras', item: { title: 'Tus emisoras', cover: { iconName: 'radio', h: 158 } }, tracks, lines: [count(tracks.length, 'emisora', 'emisoras')],
-  empty: empty('Aún no hay emisoras', 'Toca el corazón mientras suena una radio y la tendrás aquí.'),
+  empty: empty('Aún no hay emisoras', 'Toca + mientras suena una radio y la tendrás aquí.'),
 }));
 
 export const recent = () => livePage('historial', 'history', () => store.history, (tracks) => ({
   title: 'Escuchado hace poco', item: { title: 'Historial', cover: { iconName: 'clock', h: 208 } }, tracks, source: true, lines: [songs(tracks.length)],
-  actions: tracks.length ? iconButton('trash', 'Borrar historial', () => store.clearHistory()) : '',
+  menu: [tracks.length > 0 && { icon: 'trash', label: 'Borrar historial', run: () => store.clearHistory() }],
   empty: empty('Todavía nada', 'Lo que vayas escuchando aparecerá aquí.'),
 }));
 
@@ -375,12 +400,15 @@ export function list(id) {
       title: l.name, item: l.tracks[0] ? { ...l.tracks[0], title: l.name } : { title: l.name }, tracks: l.tracks, source: true, grip: sorting,
       onMove: (a, b) => store.moveInList(id, a, b),
       extra: (t) => [{ icon: 'trash', label: 'Quitar de esta lista', run: () => store.removeFromList(id, t.id) }],
-      lines: [[songs(l.tracks.length), total(l.tracks)].filter(Boolean).join(', '), missing(l.tracks)],
+      lines: [facts('Lista', songs(l.tracks.length), total(l.tracks)), missing(l.tracks)],
       actions: [
         l.yt ? h('a', { class: 'ico', href: link('importar', `https://www.youtube.com/playlist?list=${l.yt}`), 'aria-label': 'Traer lo nuevo de YouTube', title: 'Traer lo nuevo de YouTube' }, icon('refresh')) : '',
         l.tracks.length > 1 ? iconButton('sort', 'Ordenar', () => { sorting = !sorting; el.reload(true); }, { 'aria-pressed': sorting, class: sorting ? 'on' : '' }) : '',
-        iconButton('pencil', 'Cambiar nombre', () => askName('Cambiar nombre', l.name, (n) => store.renameList(id, n))),
-        iconButton('trash', 'Borrar lista', () => { const undo = store.deleteList(id); history.back(); toast(`Lista «${l.name}» borrada`, { label: 'Deshacer', run: undo }); }),
+      ],
+      menu: [
+        queueAll(l.tracks),
+        { icon: 'pencil', label: 'Cambiar nombre', run: () => askName('Cambiar nombre', l.name, (n) => store.renameList(id, n)) },
+        { icon: 'trash', label: 'Borrar lista', run: () => { const undo = store.deleteList(id); history.back(); toast(`Lista «${l.name}» borrada`, { label: 'Deshacer', run: undo }); } },
       ],
       empty: empty('Lista vacía', 'Abre las opciones de una canción y elige «Añadir a una lista».'),
     };
@@ -422,36 +450,8 @@ export function mp3() {
   return el;
 }
 
-// ---------- Biblioteca ----------
-export function library() {
-  const body = h('ul', { class: 'lib' });
-  const create = () => askName('Lista nueva', '', (n) => { location.hash = link('lista', store.createList(n).id); });
-  const entry = (item, href, title, sub) => h('li', { class: 'track' }, h('a', { class: 'track-main', href }, art(item), h('span', { class: 'track-txt' }, h('span', { class: 't1' }, title), h('span', { class: 't2' }, sub))));
-  const mine = h('span', null, 'Los archivos de tu móvil');
-  const paint = () => {
-    const live = store.favs.filter((t) => t.live).length;
-    body.replaceChildren(
-      entry(LIKED, '#/favoritas', LIKED.title, songs(store.favs.length - live)),
-      entry({ cover: { iconName: 'file', h: 28 } }, '#/mp3', 'Mis MP3', mine),
-      live ? entry({ cover: { iconName: 'radio', h: 158 } }, '#/emisoras', 'Tus emisoras', count(live, 'emisora', 'emisoras')) : '',
-      entry({ cover: { iconName: 'clock', h: 208 } }, '#/historial', 'Escuchado hace poco', songs(store.history.length)),
-      ...store.lists.map((l) => entry(l.tracks[0] ?? { title: l.name }, link('lista', l.id), l.name, `Lista · ${songs(l.tracks.length)}`)));
-  };
-  paint();
-  local.all().then((t) => { if (t.length) mine.textContent = songs(t.length); }).catch(() => {});
-  const el = h('div', { class: 'view' },
-    h('header', { class: 'top' }, h('a', { href: '#/ajustes', 'aria-label': 'Ajustes' }, logo()), h('h1', { class: 'grow' }, 'Tu biblioteca'), iconButton('plus', 'Añadir una lista', () => sheet('Añadir una lista', (close) => h('ul', { class: 'menu' },
-      h('li', null, h('button', { type: 'button', onclick: () => { close(); create(); } }, icon('plus'), 'Lista nueva')),
-      h('li', null, h('a', { href: '#/importar', onclick: close }, icon('import'), 'Importar de YouTube o Spotify')))))),
-    body, h('div', { class: 'btns', style: 'justify-content:center' },
-      store.lists.length ? '' : h('button', { type: 'button', class: 'btn solid', onclick: create }, 'Crear tu primera lista'),
-      h('a', { class: 'btn', href: '#/importar' }, icon('import'), 'Importar listas')));
-  el.onhide = store.on('change', paint);
-  return el;
-}
-
 // ---------- Ajustes ----------
-const ACCENTS = [['coral', 'Coral'], ['lima', 'Lima'], ['menta', 'Menta'], ['cielo', 'Cielo'], ['lila', 'Lila'], ['rosa', 'Rosa']];
+const ACCENTS = [['verde', 'Verde'], ['coral', 'Coral'], ['lima', 'Lima'], ['menta', 'Menta'], ['cielo', 'Cielo'], ['lila', 'Lila'], ['rosa', 'Rosa']];
 const COUNTRIES = ['ES', 'AR', 'BO', 'BR', 'CL', 'CO', 'CR', 'CU', 'DE', 'DO', 'EC', 'FR', 'GB', 'GT', 'HN', 'IT', 'MX', 'NI', 'PA', 'PE', 'PR', 'PT', 'PY', 'SV', 'US', 'UY', 'VE'];
 
 export function settings() {
@@ -473,7 +473,7 @@ export function settings() {
 
   const importer = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
     if (!importer.files[0]) return;
-    try { const r = store.importData(await importer.files[0].text()); toast(`Copia recuperada: ${count(r.lists, 'lista nueva', 'listas nuevas')} y ${count(r.favs, 'favorita', 'favoritas')}`); } catch (e) { toast(e.message); }
+    try { const r = store.importData(await importer.files[0].text()); toast(`Copia recuperada: ${count(r.lists, 'lista nueva', 'listas nuevas')} y ${count(r.favs, 'me gusta', 'me gusta')}`); } catch (e) { toast(e.message); }
     importer.value = '';
   } });
   const exportNow = () => {
@@ -492,7 +492,7 @@ export function settings() {
     h('section', null, h('h2', null, 'Color'), accents),
     h('section', null, h('h2', null, h('label', { for: 'country' }, 'País de las radios')), country),
     youtubeSettings(key, keyForm, out),
-    h('section', null, h('h2', null, 'Copia de seguridad'), h('p', null, 'Guarda tus favoritas, listas e historial en un archivo. Los MP3 no se incluyen.'),
+    h('section', null, h('h2', null, 'Copia de seguridad'), h('p', null, 'Guarda tus canciones, listas, discos y artistas en un archivo. Los MP3 no se incluyen.'),
       h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn', onclick: exportNow }, 'Guardar copia'), h('button', { type: 'button', class: 'btn', onclick: () => importer.click() }, 'Recuperar copia'), importer)),
     h('section', null, h('h2', null, 'De dónde sale la música'), h('ul', null,
       h('li', null, out('https://audius.co', 'Audius'), ': canciones publicadas por sus artistas.'),

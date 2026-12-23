@@ -6,6 +6,11 @@ on:
     # Cada vez que cambia la app sale una versión nueva; las pruebas no cuentan.
     paths: ['android/**', '!android/prueba.mjs', '!android/emulador.sh']
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: Sacar una versión nueva si todo pasa
+        type: boolean
+        default: false
 
 concurrency: android
 
@@ -56,8 +61,17 @@ jobs:
       - name: Arrancar el móvil virtual
         run: bash android/emulador.sh ${{ matrix.api }}
       - name: Probar con la pantalla apagada
-        timeout-minutes: 10
-        run: node android/prueba.mjs ${{ matrix.parte }}
+        timeout-minutes: 14
+        run: |
+          code=0; node android/prueba.mjs ${{ matrix.parte }} || code=$?
+          # Solo se repite si se ha apagado el móvil virtual, nunca porque falle la app.
+          if [ $code = 3 ]; then
+            free -m; sudo dmesg | tail -5; tail -5 emulador.log
+            pkill -f qemu-system || true; "$ANDROID_HOME/platform-tools/adb" kill-server || true
+            bash android/emulador.sh ${{ matrix.api }}
+            code=0; node android/prueba.mjs ${{ matrix.parte }} || code=$?
+          fi
+          exit $code
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -67,6 +81,7 @@ jobs:
             emulador.log
 
   publicar:
+    if: github.event_name == 'push' || inputs.publicar
     needs: probar
     runs-on: ubuntu-latest
     timeout-minutes: 5
