@@ -17,7 +17,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -32,6 +35,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.android.gms.auth.api.identity.AuthorizationClient;
@@ -70,6 +76,11 @@ public final class MainActivity extends Activity implements Playback.Remote {
     private FrameLayout root;
     private WebView web;
     private WebMessagePort port;
+    /** La web de YouTube por encima de Onda, para elegir un vídeo. */
+    private LinearLayout panel;
+    private WebView youtube;
+    /** Se busca el canal de un artista, no un vídeo. */
+    private boolean wantsChannel;
     /** Sube con cada página: descarta los intentos de conexión de la anterior. */
     private int visit;
     private boolean offline;
@@ -120,7 +131,9 @@ public final class MainActivity extends Activity implements Playback.Remote {
     }
 
     private void takeShared(Intent intent) {
-        if (Intent.ACTION_SEND.equals(intent.getAction())) shared = intent.getStringExtra(Intent.EXTRA_TEXT);
+        if (!Intent.ACTION_SEND.equals(intent.getAction())) return;
+        shared = intent.getStringExtra(Intent.EXTRA_TEXT);
+        closeYoutube();
     }
 
     private void openWeb() {
@@ -142,6 +155,19 @@ public final class MainActivity extends Activity implements Playback.Remote {
     }
 
     // No se llama a web.onPause(): eso pararía la música al apagar la pantalla.
+    // La web de YouTube sí se para: no puede quedarse sonando sin verse.
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (youtube != null) youtube.onPause();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (youtube != null) youtube.onResume();
+    }
 
     @Override
     protected void onDestroy() {
@@ -149,6 +175,7 @@ public final class MainActivity extends Activity implements Playback.Remote {
         PlaybackService.end();
         if (Playback.remote == this) Playback.remote = null;
         handler.removeCallbacksAndMessages(null);
+        closeYoutube();
         root.removeAllViews();
         web.destroy();
         super.onDestroy();
@@ -157,6 +184,8 @@ public final class MainActivity extends Activity implements Playback.Remote {
     @Override
     public void onBackPressed() {
         if (fullscreen != null) leaveFullscreen();
+        else if (youtube != null && youtube.canGoBack() && !atResults()) youtube.goBack();
+        else if (panel != null) closeYoutube();
         else if (web.canGoBack()) web.goBack();
         else moveTaskToBack(true); // como el botón de inicio: la música sigue
     }
@@ -201,6 +230,9 @@ public final class MainActivity extends Activity implements Playback.Remote {
             case "auth":
                 authorize(m.optInt("id"), m.optBoolean("ask"), m.optString("old"));
                 break;
+            case "youtube":
+                openYoutube(m.optString("q"), m.optString("hint"), "channel".equals(m.optString("kind")));
+                break;
             case "save":
                 save(m.optString("name", "onda.json"), m.optString("text"));
                 break;
@@ -231,13 +263,147 @@ public final class MainActivity extends Activity implements Playback.Remote {
         if (port != null) port.postMessage(new WebMessage(m.toString()));
     }
 
+    // ---------- Buscar en YouTube ----------
+
+    /**
+     * Enseña los resultados en la propia web de YouTube, sin cambiarla ni leerla. Al tocar un vídeo
+     * se cierra y Onda lo pone en el reproductor oficial.
+     */
+    private void openYoutube(String query, String hint, boolean channel) {
+        closeYoutube();
+        wantsChannel = channel;
+        if (Playback.video && Playback.playing) send("pause", 0); // su vídeo quedaría tapado
+        int dp = Math.round(getResources().getDisplayMetrics().density);
+
+        ImageButton back = new ImageButton(this);
+        back.setImageResource(R.drawable.ic_atras);
+        back.setContentDescription("Volver a Onda");
+        TypedValue ripple = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
+        back.setBackgroundResource(ripple.resourceId);
+        back.setOnClickListener(v -> closeYoutube());
+
+        TextView title = new TextView(this);
+        title.setText(hint);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(16);
+        title.setSingleLine();
+        title.setEllipsize(TextUtils.TruncateAt.END);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(4 * dp, 0, 16 * dp, 0);
+        bar.addView(back, new LinearLayout.LayoutParams(48 * dp, 48 * dp));
+        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+        youtube = new WebView(this);
+        youtube.setBackgroundColor(getColor(R.color.fondo));
+        WebSettings s = youtube.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        youtube.setWebViewClient(new Youtube());
+
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(getColor(R.color.fondo));
+        panel.setClickable(true); // lo que se toque aquí no llega a la web de debajo
+        panel.addView(bar, new LinearLayout.LayoutParams(-1, 52 * dp));
+        panel.addView(youtube, new LinearLayout.LayoutParams(-1, 0, 1));
+        padPanel();
+        root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        youtube.requestFocus();
+        Uri page = channel
+                ? Uri.parse("https://music.youtube.com/search").buildUpon().appendQueryParameter("q", query).build()
+                : Uri.parse("https://m.youtube.com/results").buildUpon().appendQueryParameter("search_query", query).build();
+        youtube.loadUrl(page.toString());
+    }
+
+    private void padPanel() {
+        if (panel != null) panel.setPadding(0, insetTop, 0, insetBottom);
+    }
+
+    private void closeYoutube() {
+        if (panel == null) return;
+        root.removeView(panel);
+        youtube.destroy();
+        panel = null;
+        youtube = null;
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        web.requestFocus();
+    }
+
+    /** En los resultados, atrás cierra: lo anterior sería su aviso de cookies, que vuelve a traer aquí. */
+    private boolean atResults() {
+        String path = Uri.parse(String.valueOf(youtube.getUrl())).getPath();
+        return "/results".equals(path) || "/search".equals(path);
+    }
+
+    private static boolean isYoutube(Uri url) {
+        String host = url.getHost();
+        return "https".equals(url.getScheme()) && host != null && (host.equals("youtube.com") || host.endsWith(".youtube.com"));
+    }
+
+    /** El vídeo, o el canal, de una dirección de YouTube; null si es otra página suya. */
+    private String chosen(Uri url) {
+        if (!isYoutube(url)) return null;
+        String path = String.valueOf(url.getPath());
+        if (wantsChannel) {
+            String channel = path.startsWith("/channel/") ? url.getLastPathSegment() : null;
+            return channel != null && channel.matches("UC[\\w-]{22}") ? channel : null;
+        }
+        String id = path.equals("/watch") ? url.getQueryParameter("v") : path.startsWith("/shorts/") ? url.getLastPathSegment() : null;
+        return id != null && id.matches("[\\w-]{11}") ? id : null;
+    }
+
+    private void picked(WebView from, String id) {
+        if (from != youtube) return; // ya se había elegido uno
+        closeYoutube();
+        try {
+            post(new JSONObject().put("cmd", wantsChannel ? "channel" : "video").put("id", id));
+        } catch (JSONException e) {
+            // no puede pasar con un texto
+        }
+    }
+
+    private final class Youtube extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            if (!request.isForMainFrame()) return false;
+            String id = chosen(url);
+            if (id != null) {
+                handler.post(() -> picked(view, id));
+                return true;
+            }
+            if (isYoutube(url) || "consent.google.com".equals(url.getHost())) return false;
+            if ("accounts.google.com".equals(url.getHost())) toast("Aquí no hace falta entrar con tu cuenta");
+            return true; // nada más se abre desde aquí, tampoco la app de YouTube
+        }
+
+        /** YouTube cambia de página sin recargar: aquí se ve a cuál. */
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            String id = chosen(Uri.parse(url));
+            if (id != null) handler.post(() -> picked(view, id));
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (view == youtube) closeYoutube();
+            return true;
+        }
+    }
+
     // ---------- Cuenta de Google ----------
 
     /** Qué puede hacer esta app: si hay cuentas de Google en el móvil y qué versión es. */
     private void sendCaps() {
         boolean ok = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS;
         try {
-            post(new JSONObject().put("cmd", "caps").put("google", ok).put("version", BuildConfig.VERSION_CODE));
+            post(new JSONObject().put("cmd", "caps").put("google", ok).put("youtube", true).put("version", BuildConfig.VERSION_CODE));
         } catch (JSONException e) {
             // no puede pasar con un sí o no
         }
@@ -326,6 +492,7 @@ public final class MainActivity extends Activity implements Playback.Remote {
             if (keyboard > 0) insetBottom = 0;
             if (fullscreen == null) root.setPadding(left, 0, right, keyboard);
             else root.setPadding(0, 0, 0, 0);
+            padPanel();
             sendInsets();
             return insets;
         });

@@ -75,9 +75,13 @@ function sounding() {
   return sh('dumpsys audio').split('\n').some((l) => l.includes('AudioPlaybackConfiguration') && l.includes(`u/pid:${uid}/`) && l.includes('state:started'));
 }
 
-async function page() {
+const ONDA = /^https:\/\/[^/]+\/onda\//;
+const YOUTUBE = /^https:\/\/(m|music|consent)\.youtube\.com\//;
+const open = async (url) => (await (await fetch('http://localhost:9222/json')).json()).find((t) => url.test(t.url));
+
+async function page(url = ONDA) {
   adb('forward', 'tcp:9222', `localabstract:webview_devtools_remote_${pid()}`);
-  const target = await until(async () => (await (await fetch('http://localhost:9222/json')).json()).find((t) => t.url.startsWith('https://') && t.url.includes('/onda/')), 60);
+  const target = await until(() => open(url), 60);
   if (!target) throw new Error('la web no se ha abierto');
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('no se puede hablar con la web')); });
@@ -88,7 +92,7 @@ async function page() {
   const run = (code) => new Promise((ok, no) => {
     const late = setTimeout(() => no(new Error('la web no contesta')), 60000);
     waiting.set(++id, (m) => { clearTimeout(late); (m.result?.exceptionDetails ? no(new Error(JSON.stringify(m.result.exceptionDetails.exception?.description ?? m.result))) : ok(m.result?.result?.value)); });
-    ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { awaitPromise: true, returnByValue: true, userGesture: true, expression: `(async () => { const { player } = await import('/onda/js/core/player.js'); ${code} })()` } }));
+    ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { awaitPromise: true, returnByValue: true, userGesture: true, expression: `(async () => { ${url === ONDA ? "const { player } = await import('/onda/js/core/player.js');" : ''} ${code} })()` } }));
   });
   return { run, close: () => ws.close() };
 }
@@ -217,6 +221,38 @@ if (PART === 'fuentes') {
   check('entrar con Google responde', !!pid() && (!!said || /com\.google/.test(top)), said || top);
   if (!top.includes(APP)) { sh('input keyevent 4'); await wait(3); launch(); await wait(2); }
   console.log('Al volver sin entrar:', (await web.run('return entry')) || 'sigue esperando');
+  // Buscar en YouTube sin salir de la app. La página se abre como lo haría una persona y no se lee:
+  // el toque en un vídeo se imita cambiando de dirección, que es lo que ve la app.
+  check('la app ofrece buscar en YouTube', await web.run("const { native } = await import('/onda/js/core/native.js'); return native.youtube === true"));
+  const search = (code) => web.run(`const c = await import('/onda/js/ui/connect.js'); ${code}`);
+  await search("c.searchInside('wallace diosa')");
+  check('se abre la web de YouTube dentro', !!(await until(() => open(YOUTUBE), 30)));
+  await wait(10);
+  shot('8-youtube');
+  sh('input keyevent 4');
+  check('atrás vuelve a Onda', !!(await until(async () => !(await open(YOUTUBE)), 15)) && !!pid());
+  for (const [way, go] of [['enlace', "location.href = '/watch?v=M7lc1UVf-VE'"], ['sin recargar', "history.pushState({}, '', '/watch?v=GX8Hg6kWQYI')"]]) {
+    await search("c.searchInside('wallace diosa')");
+    const yt = await page(YOUTUBE);
+    await wait(6);
+    await yt.run(`setTimeout(() => { ${go} }, 300)`);
+    yt.close();
+    const id = go.match(/v=([\w-]{11})/)[1];
+    const now = await until(() => web.run(`return player.state.track?.id === 'youtube:${id}' && player.state.track.title`), 30);
+    check(`un vídeo elegido llega a Onda (${way})`, !!now && !(await open(YOUTUBE)), now || await web.run('return JSON.stringify(player.state.track)'));
+    await wait(4);
+    console.log('  reproductor:', await web.run('return player.state.status'));
+    if (way === 'enlace') shot('8-youtube-suena');
+    await web.run('player.pause()');
+  }
+  await search("window.channel = ''; c.searchChannel('XXXTENTACION', (id) => { channel = id; })");
+  const music = await page(YOUTUBE);
+  await wait(12);
+  shot('8-canal');
+  await music.run("setTimeout(() => history.pushState({}, '', '/channel/UCM9r1xn6s30OnlJWb-jc3Sw'), 300)");
+  music.close();
+  check('el canal elegido llega a Onda', !!(await until(() => web.run("return channel === 'UCM9r1xn6s30OnlJWb-jc3Sw'"), 15)));
+
   sh(`am start -W -n ${APP}/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI'`);
   const list = await until(() => web.run("return location.hash.startsWith('#/lista/') && document.querySelectorAll('.page .track').length"), 60);
   check('importa una lista compartida desde YouTube', list > 20, `${list} vídeos`);
