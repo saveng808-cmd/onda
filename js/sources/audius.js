@@ -23,7 +23,7 @@ export function toTrack(t) {
   if (t.is_streamable === false || t.is_available === false || t.access?.stream === false) return null;
   return {
     id: `audius:${t.id}`, src: 'audius', ref: t.id,
-    title: t.title, artist: t.user?.name ?? '', artistRef: t.user?.id,
+    title: t.title, artist: t.user?.name ?? '', artistRef: t.user?.id, verified: t.user?.is_verified === true,
     dur: t.duration || 0, link: link(t.permalink), ...images(t.artwork), artistArt: httpsOnly(t.user?.profile_picture?.['480x480']),
   };
 }

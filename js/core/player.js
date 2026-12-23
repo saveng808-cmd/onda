@@ -5,6 +5,7 @@ import { yt, explainYt } from './yt.js';
 import { streamUrl } from '../sources/audius.js';
 import { radio } from '../sources/radio.js';
 import { local } from '../sources/local.js';
+import { finder } from '../sources/finder.js';
 
 const bus = new EventTarget();
 const audio = new Audio();
@@ -25,6 +26,8 @@ let fails = 0;
 let seekOnLoad = 0;
 let objectUrl = null;
 let savedAt = 0;
+let firstSkipped = null;     // primera que se saltó con la pantalla apagada
+const videoOnly = new Set(); // importadas que no están en las fuentes libres
 
 const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
 const isYt = () => state.track?.src === 'youtube';
@@ -60,6 +63,7 @@ async function load(track, { at = 0 } = {}) {
   emit('track');
   setMediaInfo(track);
 
+  if (track.src === 'find') return void lookFor(track, mine, at);
   if (track.src === 'youtube') {
     clearAudio();
     try { await yt.load(track.ref, at); } catch (e) { if (mine === token) fail(e.message); }
@@ -71,6 +75,29 @@ async function load(track, { at = 0 } = {}) {
   if (mine !== token) return;
   startAudio(url, at);
   if (track.src === 'radio') radio.countClick(track.ref);
+}
+
+/** Una canción importada: se busca, se cambia por la encontrada en todas partes y suena. */
+async function lookFor(track, mine, at) {
+  clearAudio();
+  yt.stop();
+  const video = !document.hidden;
+  let real = null;
+  try { real = await finder.find(track, { video }); } catch (e) { if (mine === token) fail(e.message); return; }
+  if (mine !== token) return;
+  if (real) { swap(track.id, real); return void load(real, { at }); }
+  if (video) return fail(`No encuentro «${track.title}».`);
+  // Con la pantalla apagada solo valen las fuentes libres: se pasa a la siguiente.
+  videoOnly.add(track.id);
+  firstSkipped ??= q.current;
+  const entry = nextPlayable();
+  if (entry) load(entry.track);
+}
+
+function swap(id, real) {
+  for (const e of q.items) if (e.track.id === id) e.track = real;
+  saveQueue();
+  store.replaceTracks(new Map([[id, real]]));
 }
 
 function startAudio(url, at) {
@@ -99,6 +126,7 @@ function fail(message) {
 
 function played() {
   fails = 0;
+  firstSkipped = null;
   setStatus('playing');
   if (store.history[0]?.id !== state.track.id) store.addHistory(state.track);
 }
@@ -111,25 +139,29 @@ function finished() {
   setStatus('paused');
 }
 
+const needsScreen = (t) => t.src === 'youtube' || (t.src === 'find' && videoOnly.has(t.id));
+
 /** Con la pantalla apagada YouTube no puede sonar: se salta a lo siguiente que sí. */
 function nextPlayable(opts) {
   let entry = q.next(opts);
-  let skipped = null;
-  for (let i = 0; entry?.track.src === 'youtube' && document.hidden && i < q.items.length; i++) {
-    skipped ??= entry;
-    entry = q.next();
-  }
-  if (skipped && (!entry || entry.track.src === 'youtube')) {
-    // Solo quedan vídeos: se deja el primero preparado para cuando mires el móvil.
-    entry = null;
-    token++;
-    loaded = false;
-    q.jump(skipped.qid);
-    Object.assign(state, { track: skipped.track, time: 0, dur: 0 });
-    yt.stop();
-    clearAudio();
-    setStatus('paused');
-    emit('track');
+  if (document.hidden) {
+    for (let i = 0; entry && needsScreen(entry.track) && i < q.items.length; i++) {
+      firstSkipped ??= entry;
+      entry = q.next();
+    }
+    if (firstSkipped && (!entry || needsScreen(entry.track))) {
+      // Solo quedan vídeos: se deja el primero preparado para cuando mires el móvil.
+      entry = null;
+      token++;
+      loaded = false;
+      q.jump(firstSkipped.qid);
+      Object.assign(state, { track: firstSkipped.track, time: 0, dur: 0 });
+      firstSkipped = null;
+      yt.stop();
+      clearAudio();
+      setStatus('paused');
+      emit('track');
+    }
   }
   saveQueue();
   return entry;
@@ -220,6 +252,7 @@ export const player = {
   /** Reproduce una lista a partir de una posición. */
   playFrom(tracks, start = 0, context = null) {
     fails = 0;
+    firstSkipped = null;
     const entry = q.set(tracks, start, context);
     saveQueue();
     if (entry) load(entry.track);
@@ -267,6 +300,13 @@ export const player = {
     if (loaded) { if (isYt()) yt.seek(to); else if (audio.readyState > 0) audio.currentTime = to; else seekOnLoad = to; }
     emit('time');
     emit('seeked');
+  },
+
+  /** Cambia una canción por otra versión, también en la cola. Si es la que suena, empieza la nueva. */
+  replace(id, real) {
+    const now = state.track?.id === id;
+    swap(id, real);
+    if (now) load(real);
   },
 
   addNext(...tracks) { enqueue('addNext', tracks); },

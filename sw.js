@@ -1,11 +1,11 @@
 // Guarda la app para que abra sin conexión. La música de internet no se toca.
-const CACHE = 'onda-2';
+const CACHE = 'onda-3';
 const FONTS = 'onda-letra';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/theme.js', 'js/main.js',
-  'js/core/net.js', 'js/core/queue.js', 'js/core/store.js', 'js/core/id3.js', 'js/core/yt.js', 'js/core/player.js', 'js/core/native.js',
-  'js/sources/audius.js', 'js/sources/archive.js', 'js/sources/radio.js', 'js/sources/local.js', 'js/sources/youtube.js',
-  'js/ui/dom.js', 'js/ui/color.js', 'js/ui/genres.js', 'js/ui/rows.js', 'js/ui/nowplaying.js', 'js/ui/views.js',
+  'js/core/net.js', 'js/core/queue.js', 'js/core/store.js', 'js/core/id3.js', 'js/core/yt.js', 'js/core/player.js', 'js/core/native.js', 'js/core/lists.js',
+  'js/sources/audius.js', 'js/sources/archive.js', 'js/sources/radio.js', 'js/sources/local.js', 'js/sources/youtube.js', 'js/sources/finder.js',
+  'js/ui/dom.js', 'js/ui/color.js', 'js/ui/genres.js', 'js/ui/rows.js', 'js/ui/nowplaying.js', 'js/ui/views.js', 'js/ui/importer.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

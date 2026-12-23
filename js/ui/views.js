@@ -1,5 +1,5 @@
 // Las pantallas. Cada función devuelve un elemento que se va rellenando solo.
-import { h, icon, iconButton, art, toast, askName, sortable, ytLogo, span } from './dom.js';
+import { h, icon, iconButton, art, toast, askName, sheet, sortable, ytLogo, span } from './dom.js';
 import { trackList, trackRow, shelf, markPlaying, playButton, link } from './rows.js';
 import { GENRES, genre as findGenre } from './genres.js';
 import { tintOf, ownTint, tone } from './color.js';
@@ -11,7 +11,7 @@ import { audius } from '../sources/audius.js';
 import { archive } from '../sources/archive.js';
 import { radio } from '../sources/radio.js';
 import { local } from '../sources/local.js';
-import { youtube, videoId } from '../sources/youtube.js';
+import { youtube, videoId, playlistId } from '../sources/youtube.js';
 
 const APK = 'https://github.com/saveng808-cmd/onda/releases/latest/download/onda.apk';
 const count = (n, one, many) => `${n.toLocaleString('es')} ${n === 1 ? one : many}`;
@@ -127,7 +127,7 @@ const outside = (q) => h('section', null, h('h2', null, 'Buscar fuera de Onda'),
     .map(([name, base]) => h('a', { class: 'btn', href: base + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, name, icon('out')))),
   h('p', { class: 'note' }, 'Se abren en su propia app, con sus reglas y sus anuncios.'));
 
-export function search() {
+export function search(initial = '') {
   let filter = 'todo';
   let query = '';
   let run = 0;
@@ -193,10 +193,13 @@ export function search() {
     const mine = ++run;
     title.hidden = true;
     const vid = videoId(q);
-    chips.hidden = !!vid;
+    const list = playlistId(q) || /^https:\/\/([\w-]+\.)*spotify\.(com|link)\//.test(q);
+    chips.hidden = !!(vid || list);
+    const offer = list ? h('section', null, h('a', { class: 'btn solid', href: link('importar', q) }, icon('import'), 'Importar esta lista')) : '';
+    if (list && !vid) return results.replaceChildren(offer);
     if (vid) {
       yt.preload();
-      return results.replaceChildren(group('Enlace de YouTube', friendly(async () => [await youtube.fromLink(vid)]), (t) => trackList(t), { wait: 1 }).el);
+      return results.replaceChildren(group('Enlace de YouTube', friendly(async () => [await youtube.fromLink(vid)]), (t) => trackList(t), { wait: 1 }).el, offer);
     }
     const all = filter === 'todo';
     const from = { key: `buscar/${q}`, name: `«${q}»` };
@@ -241,12 +244,13 @@ export function search() {
     query = q;
     go();
   }
-  const keep = () => { if (query.length > 2 && !videoId(query)) store.addSearch(query); };
+  const keep = () => { if (query.length > 2 && !/^https?:/.test(query)) store.addSearch(query); };
   input.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(submit, 500); });
   input.addEventListener('change', keep);
   results.addEventListener('click', keep);
 
   idle();
+  if (initial) { input.value = initial; submit(); }
   const el = h('div', { class: 'view finder' }, h('header', { class: 'top' }, h('a', { href: '#/ajustes', 'aria-label': 'Ajustes' }, logo()), title),
     h('form', { class: 'searchbox', role: 'search', onsubmit: (e) => { e.preventDefault(); submit(); keep(); input.blur(); } }, icon('search'), input), chips, results);
   el.onshow = () => { if (!query) idle(); markPlaying(el); };
@@ -354,6 +358,14 @@ export const recent = () => livePage('historial', 'history', () => store.history
   empty: empty('Todavía nada', 'Lo que vayas escuchando aparecerá aquí.'),
 }));
 
+/** Aviso de las importadas que todavía no se han buscado. */
+function missing(tracks) {
+  const n = tracks.filter((t) => t.src === 'find').length;
+  if (!n) return '';
+  const what = n === 1 ? '1 se busca al ponerla' : `${n} se buscan al ponerlas`;
+  return youtube.ready ? `${what} (YouTube deja 100 búsquedas al día)` : h('span', null, `${n} no ${n === 1 ? 'está' : 'están'} en las fuentes libres. Para ${n === 1 ? 'oírla' : 'oírlas'} en YouTube, `, h('a', { class: 'link on', href: '#/ajustes' }, 'pon tu clave'));
+}
+
 export function list(id) {
   let sorting = false;
   const el = livePage(`lista/${id}`, 'lists', () => store.list(id), (l) => {
@@ -362,8 +374,9 @@ export function list(id) {
       title: l.name, item: l.tracks[0] ? { ...l.tracks[0], title: l.name } : { title: l.name }, tracks: l.tracks, source: true, grip: sorting,
       onMove: (a, b) => store.moveInList(id, a, b),
       extra: (t) => [{ icon: 'trash', label: 'Quitar de esta lista', run: () => store.removeFromList(id, t.id) }],
-      lines: [[songs(l.tracks.length), total(l.tracks)].filter(Boolean).join(', ')],
+      lines: [[songs(l.tracks.length), total(l.tracks)].filter(Boolean).join(', '), missing(l.tracks)],
       actions: [
+        l.yt ? h('a', { class: 'ico', href: link('importar', `https://www.youtube.com/playlist?list=${l.yt}`), 'aria-label': 'Traer lo nuevo de YouTube', title: 'Traer lo nuevo de YouTube' }, icon('refresh')) : '',
         l.tracks.length > 1 ? iconButton('sort', 'Ordenar', () => { sorting = !sorting; el.reload(true); }, { 'aria-pressed': sorting, class: sorting ? 'on' : '' }) : '',
         iconButton('pencil', 'Cambiar nombre', () => askName('Cambiar nombre', l.name, (n) => store.renameList(id, n))),
         iconButton('trash', 'Borrar lista', () => { const undo = store.deleteList(id); history.back(); toast(`Lista «${l.name}» borrada`, { label: 'Deshacer', run: undo }); }),
@@ -426,8 +439,12 @@ export function library() {
   paint();
   local.all().then((t) => { if (t.length) mine.textContent = songs(t.length); }).catch(() => {});
   const el = h('div', { class: 'view' },
-    h('header', { class: 'top' }, h('a', { href: '#/ajustes', 'aria-label': 'Ajustes' }, logo()), h('h1', { class: 'grow' }, 'Tu biblioteca'), iconButton('plus', 'Lista nueva', create)),
-    body, store.lists.length ? '' : h('div', { class: 'btns', style: 'justify-content:center' }, h('button', { type: 'button', class: 'btn solid', onclick: create }, 'Crear tu primera lista')));
+    h('header', { class: 'top' }, h('a', { href: '#/ajustes', 'aria-label': 'Ajustes' }, logo()), h('h1', { class: 'grow' }, 'Tu biblioteca'), iconButton('plus', 'Añadir una lista', () => sheet('Añadir una lista', (close) => h('ul', { class: 'menu' },
+      h('li', null, h('button', { type: 'button', onclick: () => { close(); create(); } }, icon('plus'), 'Lista nueva')),
+      h('li', null, h('a', { href: '#/importar', onclick: close }, icon('import'), 'Importar de YouTube o Spotify')))))),
+    body, h('div', { class: 'btns', style: 'justify-content:center' },
+      store.lists.length ? '' : h('button', { type: 'button', class: 'btn solid', onclick: create }, 'Crear tu primera lista'),
+      h('a', { class: 'btn', href: '#/importar' }, icon('import'), 'Importar listas')));
   el.onhide = store.on('change', paint);
   return el;
 }

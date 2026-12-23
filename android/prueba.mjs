@@ -23,6 +23,13 @@ async function until(fn, seconds, every = 1) {
   }
   return null;
 }
+// Pase lo que pase, el registro del móvil se guarda para poder mirar qué ha fallado.
+process.on('exit', () => {
+  try { writeFileSync('capturas/registro.txt', adb('logcat', '-d')); shot('9-final'); } catch { /* el móvil no responde */ }
+  if (!results.length || results.includes(false) || process.exitCode) {
+    try { console.log(sh('logcat -d -v brief "*:E" | grep -iE "onda|chromium|DEBUG|lowmemory|died" | tail -40')); } catch { /* nada */ }
+  }
+});
 const pid = () => sh(`pidof ${APP} || true`).trim();
 const launch = () => sh(`am start -W -n ${APP}/.MainActivity`);
 
@@ -42,13 +49,14 @@ function sounding() {
 
 async function page() {
   adb('forward', 'tcp:9222', `localabstract:webview_devtools_remote_${pid()}`);
-  const target = await until(async () => (await (await fetch('http://localhost:9222/json')).json()).find((t) => t.url.includes('/onda/')), 40);
+  const target = await until(async () => (await (await fetch('http://localhost:9222/json')).json()).find((t) => t.url.startsWith('https://') && t.url.includes('/onda/')), 60);
   if (!target) throw new Error('la web no se ha abierto');
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('no se puede hablar con la web')); });
   let id = 0;
   const waiting = new Map();
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m); };
+  ws.onclose = () => { for (const w of waiting.values()) w({ result: { exceptionDetails: { exception: { description: 'la web se ha cerrado' } } } }); };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m); waiting.delete(m.id); };
   const run = (code) => new Promise((ok, no) => {
     waiting.set(++id, (m) => (m.result?.exceptionDetails ? no(new Error(JSON.stringify(m.result.exceptionDetails.exception?.description ?? m.result))) : ok(m.result?.result?.value)));
     ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { awaitPromise: true, returnByValue: true, userGesture: true, expression: `(async () => { const { player } = await import('/onda/js/core/player.js'); ${code} })()` } }));
@@ -169,6 +177,15 @@ for (const [name, code] of [
 }
 }
 
+// ---------- Enlace compartido desde otra app ----------
+if (PART === 'fuentes') {
+  sh(`am start -W -n ${APP}/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI'`);
+  const list = await until(() => web.run("return location.hash.startsWith('#/lista/') && document.querySelectorAll('.page .track').length"), 60);
+  check('importa una lista compartida desde YouTube', list > 20, `${list} vídeos`);
+  await wait(3);
+  shot('8-lista-importada');
+}
+
 // ---------- 8. Al quitarla de recientes no queda nada ----------
 await web.run('player.pause()');
 web.close();
@@ -178,7 +195,6 @@ check('al cerrarla se calla', !session().title && !pid());
 
 const crashes = adb('logcat', '-d', '-b', 'crash');
 check('sin errores graves', !crashes.includes(APP), crashes.includes(APP) ? crashes.slice(0, 3000) : '');
-writeFileSync('capturas/registro.txt', adb('logcat', '-d'));
 const bad = results.filter((r) => !r).length;
 console.log(bad ? `\n${bad} de ${results.length} fallan` : `\nLas ${results.length} pasan`);
 process.exit(bad ? 1 : 0);

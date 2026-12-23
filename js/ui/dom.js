@@ -41,6 +41,9 @@ const PATHS = {
   sort: '<path d="M8 4v16M4.5 16.5 8 20l3.5-3.5M16 20V4M12.5 7.5 16 4l3.5 3.5"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.5-4.5 3.5-7 8-7s7.5 2.5 8 7"/>',
   disc: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.200-5.300L20 9.400M20 4.500v5h-5"/>',
+  swap: '<path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/>',
+  import: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   radio: '<path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/><circle class="fill" cx="12" cy="12" r="1.5"/>',
@@ -117,7 +120,7 @@ export function span(s) {
   return m < 60 ? `${Math.max(m, 1)} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
-export const SOURCE_NAME = { audius: 'Audius', archive: 'Internet Archive', radio: 'Radio', local: 'Mis MP3', youtube: 'YouTube' };
+export const SOURCE_NAME = { audius: 'Audius', archive: 'Internet Archive', radio: 'Radio', local: 'Mis MP3', youtube: 'YouTube', find: 'Por encontrar' };
 
 let toastTimer;
 export function toast(message, action) {

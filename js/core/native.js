@@ -4,11 +4,11 @@
 import { player } from './player.js';
 
 let port = null;
-let ready = () => {};
 
 export const native = {
   get on() { return !!port; },
-  onReady(fn) { if (port) fn(); else ready = fn; },
+  /** main.js dice qué hacer con un enlace compartido. */
+  onShare() {},
   save: (name, text) => port?.postMessage(JSON.stringify({ type: 'save', name, text })),
 };
 
@@ -20,6 +20,7 @@ const ACTIONS = {
   next: () => player.next(),
   prev: () => player.prev(),
   seek: (m) => player.seek(m.time),
+  share: (m) => native.onShare(m.text),
   /** Alto en píxeles de la barra de estado y la de navegación. */
   insets(m) {
     document.documentElement.style.setProperty('--safe-t', `${m.top}px`);
@@ -51,5 +52,4 @@ addEventListener('message', (e) => {
   player.on('time', () => { if (Math.round(player.state.dur) !== dur) { dur = Math.round(player.state.dur); sendState(); } });
   send({ type: 'hello' });
   if (player.state.track) sendTrack();
-  ready();
 });

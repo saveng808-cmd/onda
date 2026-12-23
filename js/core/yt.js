@@ -75,6 +75,35 @@ export const yt = {
   },
 };
 
+/**
+ * Identificadores de una lista pública u oculta, sin clave. Los da el propio reproductor de
+ * YouTube, que se enseña en `host` mientras tanto. Como mucho, 200 vídeos.
+ */
+export async function listIds(host, list) {
+  const YT = await loadApi();
+  const spot = document.createElement('div');
+  host.replaceChildren(spot);
+  return new Promise((ok, no) => {
+    let timer;
+    const stop = setTimeout(() => { clearInterval(timer); no(new Error('YouTube no responde ahora mismo.')); }, 20000);
+    const p = new YT.Player(spot, {
+      width: '100%', height: '100%',
+      playerVars: { listType: 'playlist', list, playsinline: 1, rel: 0, origin: location.origin },
+      events: {
+        onReady: () => {
+          timer = setInterval(() => {
+            const ids = p.getPlaylist?.();
+            if (!ids?.length) return;
+            clearInterval(timer);
+            clearTimeout(stop);
+            ok([...new Set(ids)]);
+          }, 300);
+        },
+      },
+    });
+  });
+}
+
 export function explainYt(code) {
   if (code === 101 || code === 150) return 'Su dueño no deja ver este vídeo fuera de YouTube.';
   if (code === 100) return 'Este vídeo ya no está en YouTube.';

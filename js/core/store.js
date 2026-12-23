@@ -4,7 +4,7 @@ import { httpsOnly } from './net.js';
 const PREFIX = 'onda.';
 const HISTORY_MAX = 200;
 const bus = new EventTarget();
-const SOURCES = ['audius', 'archive', 'radio', 'local', 'youtube'];
+const SOURCES = ['audius', 'archive', 'radio', 'local', 'youtube', 'find'];
 
 function read(key, fallback) {
   try {
@@ -70,6 +70,7 @@ export function cleanTrack(t) {
   if (t.live === true) out.live = true;
   if (t.concert === true) out.concert = true;
   if (Number.isFinite(t.ytAt)) out.ytAt = t.ytAt;
+  if (t.want && text(t.want.title)) out.want = { title: text(t.want.title), artist: text(t.want.artist), dur: Number(t.want.dur) > 0 ? Math.round(t.want.dur) : 0 };
   // Estas dos fuentes suenan desde su propia dirección: sin ella no sirven.
   if ((t.src === 'archive' || t.src === 'radio') && !out.url) return null;
   return out;
@@ -99,8 +100,11 @@ export const store = {
   },
 
   list: (id) => db.lists.find((l) => l.id === id) ?? null,
-  createList(name, tracks = []) {
-    const list = { id: newId(), name: name.trim().slice(0, 80) || 'Lista nueva', tracks: tracks.map(cleanTrack).filter(Boolean) };
+  /** `yt`: identificador de la lista de YouTube de la que viene, para poder actualizarla. */
+  createList(name, tracks = [], { yt } = {}) {
+    const seen = new Set();
+    const list = { id: newId(), name: name.trim().slice(0, 80) || 'Lista nueva', tracks: tracks.map(cleanTrack).filter((t) => t && !seen.has(t.id) && seen.add(t.id)) };
+    if (yt) list.yt = yt;
     db.lists.unshift(list);
     commit('lists');
     return list;
@@ -126,6 +130,29 @@ export const store = {
     list.tracks.push(cleanTrack(track));
     commit('lists');
     return true;
+  },
+  /** Añade varias de golpe; devuelve cuántas eran nuevas. */
+  addAllToList(id, tracks) {
+    const list = this.list(id);
+    if (!list) return 0;
+    const seen = new Set(list.tracks.map((t) => t.id));
+    const fresh = tracks.map(cleanTrack).filter((t) => t && !seen.has(t.id) && seen.add(t.id));
+    list.tracks.push(...fresh);
+    commit('lists');
+    return fresh.length;
+  },
+  /** Cambia unas canciones por otras (Map id → canción) en listas y favoritas, en su mismo sitio. */
+  replaceTracks(changes) {
+    const swap = (tracks) => {
+      const seen = new Set();
+      return tracks.map((t) => cleanTrack(changes.get(t.id)) ?? t).filter((t) => !seen.has(t.id) && seen.add(t.id));
+    };
+    for (const [key, touched] of [['favs', db.favs.some((t) => changes.has(t.id))], ['lists', db.lists.some((l) => l.tracks.some((t) => changes.has(t.id)))]]) {
+      if (!touched) continue;
+      if (key === 'favs') db.favs = swap(db.favs);
+      else for (const l of db.lists) l.tracks = swap(l.tracks);
+      commit(key);
+    }
   },
   removeFromList(id, trackId) {
     const list = this.list(id);
@@ -187,7 +214,7 @@ export const store = {
       if (!l || typeof l.id !== 'string' || typeof l.name !== 'string') continue;
       const mine = this.list(l.id);
       if (mine) mine.tracks = merge(mine.tracks, l.tracks);
-      else { db.lists.push({ id: l.id.slice(0, 40), name: l.name.slice(0, 80), tracks: merge([], l.tracks) }); added++; }
+      else { db.lists.push({ id: l.id.slice(0, 40), name: l.name.slice(0, 80), tracks: merge([], l.tracks), ...(/^[\w-]{10,60}$/.test(l.yt ?? '') && { yt: l.yt }) }); added++; }
     }
     for (const key of ['favs', 'history', 'lists']) commit(key);
     return { lists: added, favs: db.favs.length };

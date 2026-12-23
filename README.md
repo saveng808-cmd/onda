@@ -30,6 +30,15 @@ La APK carga la web publicada, así que los cambios de la web llegan solos. Solo
 
 Spotify y SoundCloud no permiten mezclarse con otras fuentes: Onda solo abre su búsqueda en su app.
 
+## Traer tus listas
+
+Biblioteca → + → Importar.
+
+- **YouTube y YouTube Music:** pega el enlace de una lista pública u oculta, tuya o de otra persona. En Android también vale Compartir → Onda desde YouTube. Sin clave, hasta 200 vídeos por lista.
+- **Spotify:** pide tus datos en la privacidad de tu cuenta y elige el ZIP. Trae las listas creadas y las guardadas. También se admite un CSV (Exportify, TuneMyMusic, Soundiiz) o texto con una canción por línea. Sus normas no permiten usar su API en una app que reproduce otros servicios, así que Onda no lee enlaces de Spotify.
+
+De una lista de Spotify solo llegan los nombres. Cada canción se busca en tus MP3, en Audius (solo cuentas verificadas) y, al ponerla, en YouTube. Si la versión no es la buena: ⋯ → Elegir otra versión. YouTube permite 100 búsquedas al día con una clave gratuita; lo encontrado no se vuelve a buscar.
+
 ## Tus datos
 
 Favoritas, listas, historial, ajustes y MP3 se guardan en el propio dispositivo. Ajustes → Copia de seguridad los pasa a otro móvil, sin los MP3 ni la clave de YouTube.

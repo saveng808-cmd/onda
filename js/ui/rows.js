@@ -2,6 +2,8 @@
 import { h, icon, iconButton, art, eq, clock, span, toast, sheet, askName, ytLogo, SOURCE_NAME } from './dom.js';
 import { player } from '../core/player.js';
 import { store } from '../core/store.js';
+import { finder } from '../sources/finder.js';
+import { youtube, videoId } from '../sources/youtube.js';
 
 const go = (hash) => { location.hash = hash; };
 export const link = (name, id) => `#/${name}/${encodeURIComponent(id)}`;
@@ -64,11 +66,36 @@ export function trackMenu(track, ctx = {}) {
       !track.live && item('addlist', 'Añadir a una lista', () => pickList(track)),
       !track.live && item('next', 'Poner a continuación', () => { player.addNext(track); toast('Sonará a continuación'); }),
       !track.live && item('queue', 'Añadir a la cola', () => { player.addLast(track); toast('Añadida a la cola'); }),
+      (track.want || track.src === 'find') && item('swap', 'Elegir otra versión', () => chooseVersion(track)),
       (ctx.extra ?? []).map((x) => item(x.icon, x.label, x.run)),
       track.src === 'audius' && track.artistRef && item('person', 'Ir al artista', () => go(link('artista', track.artistRef))),
       track.src === 'archive' && track.albumRef && item('disc', track.concert ? 'Ir al concierto' : 'Ir al disco', () => go(link('disco', track.albumRef))),
       track.link && h('li', null, h('a', { href: track.link, target: '_blank', rel: 'noopener', onclick: close }, icon('out'), track.live ? 'Web de la emisora' : `Abrir en ${SOURCE_NAME[track.src]}`)));
   }, { item: track, sub: [track.artist, track.dur ? clock(track.dur) : ''].filter(Boolean).join(' · ') });
+}
+
+/** Canciones importadas: si la encontrada no es la buena, se elige otra o se pega un enlace. */
+function chooseVersion(track) {
+  const want = track.want ?? track;
+  sheet(want.title, (close) => {
+    const use = (t) => { close(); player.replace(track.id, { ...t, want: { title: want.title, artist: want.artist, dur: want.dur } }); toast('Versión cambiada'); };
+    const box = h('div', { class: 'wait', role: 'status', 'aria-label': 'Buscando' }, h('i'), h('i'), h('i'));
+    finder.versions(want).then((all) => {
+      box.className = '';
+      box.replaceChildren(all.length
+        ? h('ul', { class: 'tracks' }, all.map((t) => h('li', { class: 'track' }, h('button', { type: 'button', class: 'track-main', onclick: () => use(t) }, art(t), h('span', { class: 'track-txt' }, h('span', { class: 't1' }, t.title), h('span', { class: 't2' }, h('span', { class: 'who' }, t.artist), sourceTag(t)))))))
+        : h('p', { class: 'note' }, 'No aparece en ninguna fuente libre.'));
+    });
+    const input = h('input', { type: 'url', placeholder: 'Pega un enlace de YouTube', 'aria-label': 'Enlace de YouTube', autocomplete: 'off' });
+    const paste = h('form', { class: 'inline', onsubmit: async (e) => {
+      e.preventDefault();
+      const id = videoId(input.value);
+      if (!id) return toast('Ese no es un enlace de un vídeo de YouTube.');
+      try { use(await youtube.fromLink(id)); } catch (err) { toast(err.message); }
+    } }, input, h('button', { class: 'btn' }, 'Usar'));
+    const q = encodeURIComponent([want.artist, want.title].filter(Boolean).join(' '));
+    return h('div', { class: 'versions' }, box, paste, h('a', { class: 'link', href: `https://www.youtube.com/results?search_query=${q}`, target: '_blank', rel: 'noopener' }, 'Buscarla en YouTube'));
+  }, { sub: want.artist });
 }
 
 export function toggleFav(track) {

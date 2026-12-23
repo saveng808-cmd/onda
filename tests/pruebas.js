@@ -2,11 +2,13 @@
 import { Queue } from '../js/core/queue.js';
 import { readTags, fromFileName } from '../js/core/id3.js';
 import { cleanTrack } from '../js/core/store.js';
+import { fromSpotifyJson, fromCsv, fromText, readLists, sameSong } from '../js/core/lists.js';
+import { toFind } from '../js/sources/finder.js';
 import { httpsOnly } from '../js/core/net.js';
 import { toTrack as fromAudius } from '../js/sources/audius.js';
 import { luceneQuery, seconds, pickFiles, toTracks, canStream, toItem } from '../js/sources/archive.js';
 import { toStation } from '../js/sources/radio.js';
-import { videoId } from '../js/sources/youtube.js';
+import { videoId, playlistId, cannotImport } from '../js/sources/youtube.js';
 import { tone } from '../js/ui/color.js';
 
 const results = [];
@@ -123,6 +125,67 @@ await test('el texto blanco se lee sobre cualquier color de carátula', () => {
   }
   probe.remove();
 });
+
+await test('Spotify: lee las listas y los me gusta de su descarga de datos', () => {
+  const lists = fromSpotifyJson({ playlists: [
+    { name: 'Coche', items: [{ track: { trackName: 'Strobe', artistName: 'deadmau5', albumName: 'For Lack' }, episode: null, localTrack: null }, { track: null, episode: { episodeName: 'x' } }, { track: null, localTrack: { trackName: 'Mía' } }] },
+    { name: 'Vacía', items: [] }] });
+  same(lists, [{ name: 'Coche', songs: [{ title: 'Strobe', artist: 'deadmau5', album: 'For Lack', dur: 0 }, { title: 'Mía', artist: '', album: '', dur: 0 }] }]);
+  same(fromSpotifyJson({ tracks: [{ artist: 'A', album: 'B', track: 'C', uri: 'x' }] })[0].songs[0].title, 'C');
+  same(fromSpotifyJson({ playlists: 'x' }), []); same(fromSpotifyJson(null), []);
+});
+await test('CSV: Exportify, TuneMyMusic y Soundiiz', () => {
+  const a = fromCsv('\uFEFF"Track URI","Track Name","Album Name","Album Artist Name(s)","Artist Name(s)","Track Duration (ms)"\r\n"spotify:track:1","Hola, ""tú""","Al","Otro","Uno;Dos","215000"\r\n', 'mi lista');
+  same(a, [{ name: 'mi lista', songs: [{ title: 'Hola, "tú"', artist: 'Uno, Dos', album: 'Al', dur: 215 }] }]);
+  const b = fromCsv('Track name,Artist name,Album,Playlist name,Type,ISRC\nA,X,,Una,Playlist,1\nB,Y,,Dos,Playlist,2\nC,X,,Una,Playlist,3', 'z');
+  same(b.map((l) => [l.name, l.songs.length]), [['Una', 2], ['Dos', 1]]);
+  same(fromCsv('title;artist;album;isrc\nA;X;;', 'z')[0].songs[0].artist, 'X');
+  same(fromCsv('hola\nadiós', 'z'), null);
+});
+await test('texto: una canción por línea', () => {
+  same(fromText('1. Rosalía - Malamente\n\n- Daft Punk – One More Time\nhttps://open.spotify.com/track/1\n99 Problems', 'z')[0].songs.map((s) => [s.artist, s.title]), [['Rosalía', 'Malamente'], ['Daft Punk', 'One More Time'], ['', '99 Problems']]);
+});
+await test('ZIP de Spotify, comprimido y sin comprimir', async () => {
+  const enc = new TextEncoder();
+  const u16 = (n) => [n & 255, n >> 8]; const u32 = (n) => [...u16(n & 65535), ...u16(n >>> 16)];
+  const zip = async (files) => {
+    const parts = []; const dir = []; let at = 0;
+    for (const [name, text, pack] of files) {
+      const raw = enc.encode(text); const n = enc.encode(name);
+      const data = pack ? new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()) : raw;
+      const meta = [...u16(20), ...u16(0), ...u16(pack ? 8 : 0), ...u32(0), ...u32(0), ...u32(data.length), ...u32(raw.length), ...u16(n.length), ...u16(0)];
+      const head = new Uint8Array([...u32(0x04034b50), ...meta, ...n]);
+      dir.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...meta, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(at), ...n]));
+      parts.push(head, data); at += head.length + data.length;
+    }
+    const size = dir.reduce((a, d) => a + d.length, 0);
+    return new File([...parts, ...dir, new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(size), ...u32(at), ...u16(0)])], 'my_spotify_data.zip');
+  };
+  const pl = (name) => JSON.stringify({ playlists: [{ name, items: [{ track: { trackName: 'ñ', artistName: 'a' } }] }] });
+  const lists = await readLists(await zip([['Spotify Account Data/Playlist1.json', pl('Uno'), true], ['Spotify Account Data/Userdata.json', '{"email":"x"}', true], ['Spotify Account Data/Playlist2.json', pl('Dos'), false]]));
+  same(lists.map((l) => [l.name, l.songs[0].title]), [['Uno', 'ñ'], ['Dos', 'ñ']]);
+  let msg = ''; try { await readLists(new File(['{"a":1}'], 'x.json')); } catch (e) { msg = e.message; } same(msg, 'No encuentro listas en ese archivo.');
+});
+await test('solo da por buena la misma canción del mismo artista', () => {
+  const w = { title: 'Tití Me Preguntó (feat. X) - Remastered 2011', artist: 'Bad Bunny, Otro', dur: 200 };
+  same(sameSong(w, { title: 'titi me pregunto', artist: 'BAD BUNNY', dur: 205 }), true);
+  same(sameSong(w, { title: 'Bad Bunny - Tití Me Preguntó', artist: 'Bad Bunny', dur: 0 }), true);
+  same(sameSong(w, { title: 'Tití Me Preguntó (Remix)', artist: 'Bad Bunny', dur: 200 }), false);
+  same(sameSong(w, { title: 'Tití Me Preguntó', artist: 'Fan de Bad Bunny', dur: 200 }), false);
+  same(sameSong(w, { title: 'Tití Me Preguntó', artist: 'Bad Bunny', dur: 260 }), false);
+  same(sameSong({ title: 'X', artist: '' }, { title: 'X', artist: '' }), false);
+});
+await test('las importadas se guardan con lo que se pedía', () => {
+  const f = toFind({ title: 'Strobe', artist: 'deadmau5', album: 'A', dur: 600 });
+  same(cleanTrack(f).id, 'find:deadmau5|strobe');
+  same(cleanTrack({ src: 'youtube', ref: 'abc', title: 'v', want: { title: 'Strobe', artist: 'deadmau5', dur: 600.4, malo: 1 } }).want, { title: 'Strobe', artist: 'deadmau5', dur: 600 });
+});
+await test('reconoce listas de YouTube y avisa de las que no se pueden traer', () => {
+  for (const u of ['https://www.youtube.com/playlist?list=PLabc_-1', 'https://youtube.com/watch?v=M7lc1UVf-VE&list=PLabc_-1', 'https://music.youtube.com/playlist?list=PLabc_-1&si=z', 'https://youtu.be/M7lc1UVf-VE?list=PLabc_-1']) same(playlistId(u), 'PLabc_-1', u);
+  same([playlistId('https://youtube.com.malo.com/playlist?list=PLabc'), playlistId('hola'), playlistId('https://youtu.be/M7lc1UVf-VE')], [null, null, null]);
+  same(['WL', 'LL', 'RDabc', 'PLabc', 'RDCLAK5uy_x', 'OLAK5uy_x'].map((x) => !!cannotImport(x)), [true, true, true, false, false, false]);
+});
+
 
 const bad = results.filter((r) => r.error);
 document.getElementById('sum').textContent = bad.length ? `${bad.length} de ${results.length} fallan` : `Las ${results.length} pasan`;

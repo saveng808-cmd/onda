@@ -8,6 +8,9 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -50,12 +53,30 @@ public final class MainActivity extends Activity implements Playback.Remote {
     private WebMessagePort port;
     /** Sube con cada página: descarta los intentos de conexión de la anterior. */
     private int visit;
+    private boolean offline;
     private int insetTop;
     private int insetBottom;
     private ValueCallback<Uri[]> picking;
     private String saving;
+    /** Texto compartido desde otra app, hasta que la web esté lista para recibirlo. */
+    private String shared;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenDone;
+
+    /** Avisa a la web de si hay internet y, si no se pudo abrir, la abre al volver. */
+    private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onCapabilitiesChanged(Network net, NetworkCapabilities can) {
+            if (!can.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return;
+            web.setNetworkAvailable(true);
+            if (offline) web.loadUrl(HOME);
+        }
+
+        @Override
+        public void onLost(Network net) {
+            web.setNetworkAvailable(false);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle state) {
@@ -66,7 +87,20 @@ public final class MainActivity extends Activity implements Playback.Remote {
         setContentView(root);
         edgeToEdge();
         Playback.remote = this;
+        if (state == null) takeShared(getIntent());
         openWeb();
+        getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network, handler);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        takeShared(intent);
+        sendShared();
+    }
+
+    private void takeShared(Intent intent) {
+        if (Intent.ACTION_SEND.equals(intent.getAction())) shared = intent.getStringExtra(Intent.EXTRA_TEXT);
     }
 
     private void openWeb() {
@@ -91,6 +125,7 @@ public final class MainActivity extends Activity implements Playback.Remote {
 
     @Override
     protected void onDestroy() {
+        getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
         PlaybackService.end();
         if (Playback.remote == this) Playback.remote = null;
         handler.removeCallbacksAndMessages(null);
@@ -132,6 +167,7 @@ public final class MainActivity extends Activity implements Playback.Remote {
             case "hello":
                 port = from;
                 sendInsets();
+                sendShared();
                 break;
             case "track":
                 Playback.setTrack(this, m);
@@ -155,6 +191,16 @@ public final class MainActivity extends Activity implements Playback.Remote {
         } catch (JSONException e) {
             // solo pasaría con un número imposible
         }
+    }
+
+    private void sendShared() {
+        if (port == null || shared == null) return;
+        try {
+            post(new JSONObject().put("cmd", "share").put("text", shared));
+        } catch (JSONException e) {
+            // no puede pasar con un texto
+        }
+        shared = null;
     }
 
     private void post(JSONObject m) {
@@ -285,6 +331,7 @@ public final class MainActivity extends Activity implements Playback.Remote {
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
             visit++;
             port = null;
+            offline = url.equals(OFFLINE);
         }
 
         @Override
@@ -320,7 +367,6 @@ public final class MainActivity extends Activity implements Playback.Remote {
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(audio ? "audio/*" : "*/*")
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-            if (!audio) open.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/json", "text/plain", "application/octet-stream"});
             try {
                 startActivityForResult(open, PICK_FILES);
             } catch (ActivityNotFoundException e) {

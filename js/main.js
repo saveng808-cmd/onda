@@ -1,9 +1,10 @@
 import { h, icon, toast } from './ui/dom.js';
 import { home, search, disc, album, artist, genre, library, favorites, stations, recent, mp3, list, settings } from './ui/views.js';
+import { importer, sharedRoute } from './ui/importer.js';
 import { startPlayerUi } from './ui/nowplaying.js';
 import { markPlaying } from './ui/rows.js';
 import { store } from './core/store.js';
-import './core/native.js';
+import { native } from './core/native.js';
 import { local } from './sources/local.js';
 import { youtube } from './sources/youtube.js';
 
@@ -24,6 +25,7 @@ const ROUTES = {
   historial: { tab: 'biblioteca', make: recent },
   mp3: { tab: 'biblioteca', make: mp3 },
   lista: { tab: 'biblioteca', make: list },
+  importar: { tab: 'biblioteca', title: 'Importar listas · Onda', make: importer },
   ajustes: { title: 'Ajustes · Onda', make: settings },
 };
 const NAV = [['inicio', 'Inicio', 'home'], ['buscar', 'Buscar', 'search'], ['biblioteca', 'Biblioteca', 'library']];
@@ -72,6 +74,18 @@ tabs.append(...NAV.map(([id, label, ic]) => h('a', {
 }, icon(ic), label)));
 
 addEventListener('hashchange', route);
+
+/** Un enlace compartido desde YouTube, WhatsApp… (con la app Android o con la web instalada). */
+function openShared(text) {
+  const to = sharedRoute(text);
+  if (!to) return toast('Ahí no hay ningún enlace.');
+  if (history.state?.player) history.back();
+  setTimeout(() => { if (location.hash === to) shown = null; location.hash = to; route(); }, 60);
+}
+native.onShare = openShared;
+const query = new URLSearchParams(location.search);
+const shared = ['url', 'text', 'title'].map((k) => query.get(k)).find((v) => /https?:/.test(v ?? ''));
+if (location.search) history.replaceState(null, '', location.pathname + (shared ? sharedRoute(shared) : location.hash));
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 if (history.state?.player) history.replaceState(null, '');
 
