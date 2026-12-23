@@ -26,7 +26,7 @@ La APK carga la web publicada, así que los cambios de la web llegan solos. Solo
 | Mis MP3 | Lo que añadas tú, guardado en el móvil | No | Sí, y sin conexión |
 | YouTube | Todo lo que se deje ver fuera de su web | Los suyos | No |
 
-**YouTube** suena siempre en su reproductor oficial, a la vista y con sus anuncios, porque así lo piden sus normas. Para buscar en él, en Android se entra con la cuenta de Google. Sin cuenta también se puede: pega un enlace, o busca el vídeo en YouTube y toca Compartir → Onda. En la web queda la opción de usar una clave de API (Ajustes → YouTube → Avanzado). Si hay canciones en las fuentes libres, YouTube se queda en un botón para no gastar búsquedas.
+**YouTube** suena siempre en su reproductor oficial, a la vista y con sus anuncios, porque así lo piden sus normas. No hace falta cuenta: pega un enlace, o busca el vídeo en YouTube y toca Compartir → Onda. En la web queda la opción de usar una clave de API (Ajustes → YouTube → Avanzado). Si hay canciones en las fuentes libres, YouTube se queda en un botón para no gastar búsquedas.
 
 Spotify y SoundCloud no permiten mezclarse con otras fuentes: Onda solo abre su búsqueda en su app.
 
@@ -56,6 +56,8 @@ JavaScript sin dependencias ni compilación.
 - `icons/dibujar.ps1`: vuelve a dibujar los iconos.
 
 ## Entrar con Google
+
+Está desactivado (`REGISTERED` en `js/core/account.js`) porque la app no está registrada en Google. Para traer listas basta con pegar su enlace.
 
 La app no lleva claves: Google la reconoce por su nombre (`io.github.saveng808cmd.onda`) y su firma. Quien publique su propia copia tiene que registrar la suya en Google Cloud, con un cliente OAuth de tipo Android y la YouTube Data API v3 activada. El permiso es `youtube.readonly`. Qué se hace con los datos: [privacidad](https://saveng808-cmd.github.io/onda/privacidad.html).
 

@@ -507,11 +507,11 @@ function youtubeSettings(key, keyForm, out) {
     ? [h('p', null, 'Estás dentro con tu cuenta de Google. Onda puede ver tus listas y buscar vídeos, nada más.'),
       h('div', { class: 'btns' }, h('a', { class: 'btn', href: '#/importar' }, icon('import'), 'Importar mis listas'), h('button', { type: 'button', class: 'btn', onclick: async () => { await account.signOut(); toast('Has salido de tu cuenta'); paint(); } }, 'Salir'))]
     : account.can ? [h('p', null, 'Entra para importar tus listas y buscar en YouTube.'), googleSignIn(paint)]
-      : [h('p', null, 'Para traer un vídeo o una lista, pega su enlace en Buscar. En la app Android también puedes entrar con tu cuenta de Google.')]));
+      : [h('p', null, 'Para traer un vídeo o una lista, pega su enlace en Buscar. No hace falta ninguna cuenta.')]));
   paint();
   return h('section', null, h('h2', { class: 'with-logo' }, ytLogo(), 'YouTube'), box,
     h('p', { class: 'note' }, 'Los vídeos suenan en el reproductor de YouTube, con sus anuncios y con la pantalla encendida.'),
-    account.can ? '' : h('details', null, h('summary', null, 'Avanzado: buscar con una clave de API'), h('ol', null,
+    native.google ? '' : h('details', null, h('summary', null, 'Avanzado: buscar con una clave de API'), h('ol', null,
       h('li', null, 'Entra en ', out('https://console.cloud.google.com/projectcreate', 'Google Cloud'), ' con tu cuenta y crea un proyecto.'),
       h('li', null, 'Activa la ', out('https://console.cloud.google.com/apis/library/youtube.googleapis.com', 'YouTube Data API v3'), '.'),
       h('li', null, 'En ', out('https://console.cloud.google.com/apis/credentials', 'Credenciales'), ', crea una clave de API.'),

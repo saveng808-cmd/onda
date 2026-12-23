@@ -20,9 +20,12 @@ async function get(opts) {
   }
 }
 
+// Onda no está registrada en Google, y sin eso rechaza a todas las cuentas. Con true vuelve el botón.
+const REGISTERED = false;
+
 export const account = {
-  get can() { return native.google; },
-  get on() { return native.google && store.settings.google === true; },
+  get can() { return REGISTERED && native.google; },
+  get on() { return account.can && store.settings.google === true; },
 
   async signIn() {
     await get({ ask: true });
