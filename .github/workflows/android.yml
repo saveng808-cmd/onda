@@ -1,0 +1,82 @@
+name: App Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+concurrency: android
+
+permissions:
+  contents: read
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar el SDK
+        run: |
+          [ -d "$ANDROID_HOME/platforms/android-35" ] && ls -d "$ANDROID_HOME"/build-tools/3[5-9].* && exit 0
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
+      - name: Compilar y firmar
+        run: bash android/compilar.sh ${{ github.run_number }}
+        env:
+          ONDA_KEY: ${{ secrets.ONDA_KEY }}
+          ONDA_KEY_PASS: ${{ secrets.ONDA_KEY_PASS }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: android/build/*.apk
+          if-no-files-found: error
+
+  probar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+      - name: Arrancar el móvil virtual
+        run: bash android/emulador.sh ${{ matrix.api }}
+      - name: Probar con la pantalla apagada
+        run: node android/prueba.mjs --final
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-${{ matrix.api }}
+          path: |
+            capturas/
+            emulador.log
+
+  publicar:
+    needs: probar
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+      - name: Publicar la APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Descarga **onda.apk**, ábrela en el móvil y acepta instalar aplicaciones de origen desconocido. Android 8 o posterior."
+            echo
+            echo "SHA-256: \`$(sha256sum onda.apk | cut -d' ' -f1)\`"
+          } > notas.md
+          gh release create "v1.${{ github.run_number }}" onda.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Onda 1.${{ github.run_number }}" --notes-file notas.md

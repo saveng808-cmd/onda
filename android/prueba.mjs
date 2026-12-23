@@ -1,0 +1,180 @@
+// Prueba la app en el móvil virtual: que la música siga con la pantalla apagada, que pase sola
+// a la siguiente canción y que respondan los botones de los auriculares y de la pantalla de bloqueo.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const APP = 'io.github.saveng808cmd.onda';
+const ADB = `${process.env.ANDROID_HOME}/platform-tools/adb`;
+const adb = (...args) => execFileSync(ADB, args, { encoding: 'utf8', maxBuffer: 64e6 });
+const sh = (cmd) => adb('shell', cmd);
+const wait = (s) => new Promise((ok) => setTimeout(ok, s * 1000));
+mkdirSync('capturas', { recursive: true });
+const shot = (name) => writeFileSync(`capturas/${name}.png`, execFileSync(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 }));
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push(ok);
+  console.log(`${ok ? 'BIEN ' : 'FALLA'} ${name}${detail === '' ? '' : `: ${detail}`}`);
+}
+async function until(fn, seconds, every = 1) {
+  for (let t = 0; t < seconds; t += every) {
+    try { const v = await fn(); if (v) return v; } catch { /* aún no */ }
+    await wait(every);
+  }
+  return null;
+}
+const pid = () => sh(`pidof ${APP} || true`).trim();
+const launch = () => sh(`am start -W -n ${APP}/.MainActivity`);
+
+/** Lo que Android cree que está sonando. */
+function session() {
+  const block = sh('dumpsys media_session').split(`package=${APP}`)[1] ?? '';
+  return {
+    state: Number(block.match(/state=PlaybackState \{state=(?:\w+\()?(\d)/)?.[1] ?? 0),
+    title: block.match(/description=(.*)/)?.[1] ?? '',
+  };
+}
+/** Lo que de verdad sale por el altavoz. */
+function sounding() {
+  const uid = sh(`dumpsys package ${APP}`).match(/(?:userId|appId)=(\d+)/)[1];
+  return sh('dumpsys audio').split('\n').some((l) => l.includes('AudioPlaybackConfiguration') && l.includes(`u/pid:${uid}/`) && l.includes('state:started'));
+}
+
+async function page() {
+  adb('forward', 'tcp:9222', `localabstract:webview_devtools_remote_${pid()}`);
+  const target = await until(async () => (await (await fetch('http://localhost:9222/json')).json()).find((t) => t.url.includes('/onda/')), 40);
+  if (!target) throw new Error('la web no se ha abierto');
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('no se puede hablar con la web')); });
+  let id = 0;
+  const waiting = new Map();
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m); };
+  const run = (code) => new Promise((ok, no) => {
+    waiting.set(++id, (m) => (m.result?.exceptionDetails ? no(new Error(JSON.stringify(m.result.exceptionDetails.exception?.description ?? m.result))) : ok(m.result?.result?.value)));
+    ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { awaitPromise: true, returnByValue: true, userGesture: true, expression: `(async () => { const { player } = await import('/onda/js/core/player.js'); ${code} })()` } }));
+  });
+  return { run, close: () => ws.close() };
+}
+
+// ---------- 1. La APK que se publica se abre ----------
+if (process.argv.includes('--final')) {
+  adb('install', '-r', 'onda.apk');
+  launch();
+  await wait(15);
+  check('la APK final se abre y no se cierra', !!pid());
+  shot('1-apk-final');
+  adb('uninstall', APP);
+}
+
+// ---------- 2. Suena y se conecta con la web ----------
+adb('logcat', '-c');
+adb('install', '-r', 'onda-prueba.apk');
+launch();
+await until(pid, 20);
+let web = await page();
+check('la web y la app están conectadas', !!(await until(() => web.run("return document.documentElement.classList.contains('native')"), 30)));
+console.log('Navegador:', await web.run('return navigator.userAgent'));
+console.log('Márgenes:', await web.run('return document.documentElement.style.cssText'));
+await until(() => web.run("return document.querySelectorAll('.shelf .card[data-tid]').length > 5"), 40);
+await wait(4);
+shot('2-inicio');
+await web.run("location.hash = '#/genero/House'");
+await until(() => web.run("return document.querySelectorAll('.page .track').length > 5"), 40);
+await web.run("window.log = []; document.addEventListener('visibilitychange', () => log.push([Date.now(), document.visibilityState])); player.on('track', () => log.push([Date.now(), player.state.track.title])); document.querySelector('.page .play').click()");
+check('la música empieza', !!(await until(() => web.run("return player.state.status === 'playing' && player.state.time > 1"), 40)));
+await wait(3);
+shot('3-lista');
+check('Android la oye', sounding());
+check('hay controles de música', session().state === 3, session().title);
+console.log('Foco de audio:', sh('dumpsys audio').split('\n').filter((l) => /source:|-- pack:/.test(l)).join('\n') || 'nadie');
+await web.run("document.querySelector('.mini-main').click()");
+await wait(3);
+shot('4-reproductor');
+
+// ---------- 3. Pantalla apagada, sin cargador y en reposo profundo ----------
+await web.run('player.seek(player.state.dur - 35)');
+await wait(4);
+const before = session().title;
+web.close();
+sh('input keyevent 223');
+await wait(3);
+check('la pantalla está apagada', /mWakefulness=(Asleep|Dozing)/.test(sh('dumpsys power')));
+sh('dumpsys battery unplug; dumpsys deviceidle force-idle');
+let cuts = 0;
+const titles = new Set();
+const SECONDS = 100;
+for (let t = 0; t < SECONDS; t += 5) {
+  await wait(5);
+  const s = session();
+  const on = sounding();
+  if (!on) cuts++;
+  titles.add(s.title);
+  console.log(`  ${t + 5} s  ${on ? 'suena' : 'silencio'}  estado ${s.state}  ${s.title}`);
+}
+check(`suena ${SECONDS} segundos con la pantalla apagada`, cuts <= 1 && sounding(), `${cuts} silencios`);
+check('pasa sola a la siguiente canción', titles.size > 1 && session().title !== before);
+check('el servicio sigue en primer plano', /isForeground=true/.test(sh(`dumpsys activity services ${APP}`)));
+
+// ---------- 4. Botones con la pantalla apagada ----------
+const press = async (key, ok) => { sh(`cmd media_session dispatch ${key}`); return !!(await until(ok, 25)); };
+check('pausa desde los auriculares', await press('pause', () => session().state === 2 && !sounding()));
+await wait(5);
+check('sigue desde los auriculares', await press('play', () => session().state === 3 && sounding()));
+const current = session().title;
+check('siguiente desde los auriculares', await press('next', () => session().title !== current && sounding()));
+
+// ---------- 5. Pantalla de bloqueo, notificación y vuelta a la app ----------
+sh('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent 224');
+await wait(4);
+shot('5-bloqueo');
+sh('wm dismiss-keyguard');
+await wait(2);
+sh('cmd statusbar expand-notifications');
+await wait(3);
+shot('6-notificacion');
+sh('cmd statusbar collapse');
+await wait(3);
+shot('7-de-vuelta');
+web = await page();
+const back = await web.run('return { status: player.state.status, time: player.state.time, log: window.log }');
+check('la app vuelve donde estaba', back.status === 'playing' && Array.isArray(back.log), `${Math.round(back.time)} s`);
+console.log('Registro:', JSON.stringify(back.log));
+
+// ---------- 6. Botón de atrás: la música sigue ----------
+sh('input keyevent 4');
+await wait(2);
+check('el primer atrás cierra el reproductor', await web.run("return !document.getElementById('player').classList.contains('on')"));
+sh('input keyevent 3');
+await wait(8);
+check('sigue sonando al salir a la pantalla de inicio', sounding());
+
+// ---------- 7. Radio e Internet Archive con la pantalla apagada ----------
+launch();
+await wait(2);
+for (const [name, code] of [
+  ['radio', "const { radio } = await import('/onda/js/sources/radio.js'); const r = await radio.top('ES'); player.playFrom([r[0]]); return r.slice(0, 5).map((x) => x.title)"],
+  ['concierto', "const { archive } = await import('/onda/js/sources/archive.js'); const d = await archive.item((await archive.concerts(3))[0].ref); player.playFrom(d.tracks); return d.title"],
+]) {
+  console.log(name, JSON.stringify(await web.run(code)));
+  const started = await until(() => web.run("return player.state.status === 'playing' && player.state.time > 0"), 45);
+  sh('input keyevent 223');
+  await wait(20);
+  check(`${name} con la pantalla apagada`, !!started && sounding() && session().state === 3, session().title);
+  if (name === 'radio') { sh('input keyevent 224'); await wait(3); shot('8-bloqueo-radio'); }
+  sh('input keyevent 224; wm dismiss-keyguard');
+  await wait(2);
+}
+
+// ---------- 8. Al quitarla de recientes no queda nada ----------
+await web.run('player.pause()');
+web.close();
+sh(`am force-stop ${APP}`);
+await wait(2);
+check('al cerrarla se calla', !session().title && !pid());
+
+const crashes = adb('logcat', '-d', '-b', 'crash');
+check('sin errores graves', !crashes.includes(APP), crashes.includes(APP) ? crashes.slice(0, 3000) : '');
+writeFileSync('capturas/registro.txt', adb('logcat', '-d'));
+const bad = results.filter((r) => !r).length;
+console.log(bad ? `\n${bad} de ${results.length} fallan` : `\nLas ${results.length} pasan`);
+process.exit(bad ? 1 : 0);
