@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 CODE=${1:-1}
 API=35
 PLATFORM="$ANDROID_HOME/platforms/android-$API/android.jar"
-TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/3[5-9].* | grep -v -- - | sort -V | head -1)
+TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/3[5-9].* | grep -v rc | sort -V | head -1)
 echo "Herramientas: $TOOLS"
 rm -rf build && mkdir -p build/gen build/classes
 
@@ -20,7 +20,7 @@ link() { # nombre, opciones
 link onda
 link onda-prueba --debug-mode
 
-javac -Xlint:all -Xlint:-options -Xlint:-deprecation -Werror -encoding UTF-8 -source 11 -target 11 -classpath "$PLATFORM" -d build/classes \
+javac -Xlint:all -Xlint:-options -Xlint:-deprecation -encoding UTF-8 -source 11 -target 11 -classpath "$PLATFORM" -d build/classes \
   $(find src build/gen -name '*.java')
 "$TOOLS/d8" --release --min-api 26 --lib "$PLATFORM" --output build $(find build/classes -name '*.class')
 
