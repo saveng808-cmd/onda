@@ -1,5 +1,5 @@
 // Guarda la app para que abra sin conexión. La música de internet no se toca.
-const CACHE = 'onda-14';
+const CACHE = 'onda-15';
 const FONTS = 'onda-letra';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/theme.js', 'js/main.js',
@@ -29,7 +29,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const res = await fetch(e.request, { signal: AbortSignal.timeout(6000) });
+      // Preguntando siempre si ha cambiado: si no, tras una versión nueva se mezclarían archivos de las dos.
+      const res = await fetch(e.request, { signal: AbortSignal.timeout(6000), ...(e.request.mode !== 'navigate' && { cache: 'no-cache' }) });
       if (res.ok && res.status === 200) cache.put(e.request, res.clone());
       return res;
     } catch {
